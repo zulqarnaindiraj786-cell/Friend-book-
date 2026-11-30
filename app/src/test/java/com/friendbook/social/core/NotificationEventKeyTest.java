@@ -18,6 +18,12 @@ public class NotificationEventKeyTest {
   assertNotEquals(accepted,NotificationEventKey.forAction("carol","alice","friend_accept",null));
   assertNull(NotificationEventKey.forAction("alice","bob","comment","post1"));
   assertNull(NotificationEventKey.forAction("alice","bob","like",null));
+  assertNotNull(NotificationEventKey.forAction("alice","bob","friend_accept",null));
+  assertNotNull(NotificationEventKey.forAction("alice","bob","mention","post1"));
+  assertEquals(NotificationEventKey.forAction("alice","bob","like","post1",1_000L),
+      NotificationEventKey.forAction("carol","bob","like","post1",2_000L));
+  assertNotEquals(NotificationEventKey.forAction("alice","bob","like","post1",1_000L),
+      NotificationEventKey.forAction("alice","bob","like","post1",22_000_000L));
  }
  @Test public void commentReplayIsStableButDistinctCommentsAndResourcesNeverCollapse() {
   String first=NotificationEventKey.forComment("a","b","comment","posts/p","c1");

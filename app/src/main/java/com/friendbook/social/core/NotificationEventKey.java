@@ -15,7 +15,7 @@ public final class NotificationEventKey {
         boolean reaction=("like".equals(type) || "reel_like".equals(type));
         // Friend-request and acceptance notifications are idempotent per actor,
         // recipient and type; retries cannot add another inbox document.
-        if (!reaction && !"friend_request".equals(type) && !"friend_accept".equals(type)) return null;
+        if (!reaction && !"friend_request".equals(type) && !"friend_accept".equals(type) && !"mention".equals(type)) return null;
         if (reaction && (subject==null || subject.isEmpty())) return null;
         if (reaction) {
             String resource=("reel_like".equals(type)?"reels/":"posts/")+subject;

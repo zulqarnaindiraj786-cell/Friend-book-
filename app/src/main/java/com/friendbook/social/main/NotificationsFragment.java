@@ -312,7 +312,10 @@ public class NotificationsFragment extends Fragment {
             case "reel_like":
             case "story_reaction": return com.friendbook.social.core.Prefs.notifLikes(a);
             case "comment":
-            case "comment_reply": return com.friendbook.social.core.Prefs.notifComments(a);
+            case "comment_reply":
+            case "reply":
+            case "reel_comment":
+            case "reel_comment_reply": return com.friendbook.social.core.Prefs.notifComments(a);
             case "friend_request":
             case "friend_accept": return com.friendbook.social.core.Prefs.notifRequests(a);
             case "message": return com.friendbook.social.core.Prefs.notifMessages(a);

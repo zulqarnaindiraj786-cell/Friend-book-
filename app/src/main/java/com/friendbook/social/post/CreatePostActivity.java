@@ -900,6 +900,14 @@ public class CreatePostActivity extends Activity {
         com.friendbook.social.d1.documents.DocumentReference docRef = Fb.db().collection("posts").document();
 
         Runnable afterPostSaved = () -> {
+            for (Map<String, Object> mention : submittingMentions) {
+                Object target = mention.get("uid");
+                if (target == null) continue;
+                String mentionedUid = String.valueOf(target).trim();
+                if (mentionedUid.isEmpty() || mentionedUid.startsWith("bulk:")) continue;
+                com.friendbook.social.core.Notify.send(mentionedUid, "mention",
+                        myName + " mentioned you in a post", docRef.getId());
+            }
             if(com.friendbook.social.core.Mentions.hasBulk(submittingMentions)) com.friendbook.social.push.FCMPush.bulkMention(docRef.getId(), "");
             if ((groupId == null || groupId.isEmpty()) && (pageId == null || pageId.isEmpty())
                     && ("Public".equalsIgnoreCase(privacy) || "Friends".equalsIgnoreCase(privacy)))
