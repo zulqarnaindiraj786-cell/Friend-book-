@@ -71,7 +71,10 @@ jobs:
           script: |
             set -eu
             echo '::notice::launch-smoke install'
-            adb install app/build/outputs/apk/debug/app-debug.apk
+            adb install app/build/outputs/apk/debug/app-debug.apk > /tmp/friendbook-install.log 2>&1 || {
+              sed -e 's/.*/::error::install: &/' /tmp/friendbook-install.log
+              exit 1
+            }
             echo '::notice::launch-smoke clear-logcat-and-start'
             adb logcat -c
             adb shell am start -W -n com.friendbook.social/com.friendbook.social.SplashActivity
