@@ -67,6 +67,9 @@ public class App extends Application implements SensorEventListener {
         com.friendbook.social.core.SoundEffects.warmUp(this);
         com.friendbook.social.core.FastCache.init(this);
         Fb.init(this);
+        // Preserve the startup initialization path from the last user-confirmed working release.
+        // Ads requests remain gated on consent and SDK readiness in ConsentManager/AdsConfig.
+        com.friendbook.social.core.ConsentManager.ensureInitialized(this);
         com.friendbook.social.push.PushManager.init(this);
         installCrashReporter();
         // A push or background worker can create the Application without an

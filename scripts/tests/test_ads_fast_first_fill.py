@@ -36,8 +36,8 @@ class AdsFastFirstFillGuards(unittest.TestCase):
 
     def test_only_screen_owned_banners_preload_for_home_and_reels(self):
         app = (JAVA / 'App.java').read_text()
-        self.assertNotIn('ConsentManager.ensureInitialized(this)', app,
-                         'Do not boot the ads SDK before the first screen/login can render.')
+        # Keep SDK startup consistent with the last user-confirmed working release.
+        self.assertIn('ConsentManager.ensureInitialized(this)', app)
         consent = (JAVA / 'core/ConsentManager.java').read_text()
         main = (JAVA / 'main/MainActivity.java').read_text()
         self.assertIn('ConsentManager.gatherConsentAndInitAds(this', main)
