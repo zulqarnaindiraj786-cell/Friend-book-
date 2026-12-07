@@ -9,6 +9,7 @@ class WorkerRolloutGuard(unittest.TestCase):
     def setUp(self):
         self.config = tomllib.loads(Path('wrangler.toml').read_text())
         self.settings = {'bindings': [
+            {'name': self.config['ai']['binding'], 'type': 'ai'},
             {'name': 'DB', 'type': 'd1', 'id': self.config['d1_databases'][0]['database_id']},
             {'name': 'ASSETS', 'type': 'assets'},
             {'name': 'ANALYTICS_ENGINE', 'type': 'analytics_engine', 'dataset': 'friendbook_views'},

@@ -31,7 +31,7 @@ def binding_identity(binding):
 
 def validate(settings, schedules, config):
     bindings = {row['name']: row for row in settings['bindings']}
-    expected = {'DB': 'd1', 'ASSETS': 'assets', 'ANALYTICS_ENGINE': 'analytics_engine',
+    expected = {'AI': 'ai', 'DB': 'd1', 'ASSETS': 'assets', 'ANALYTICS_ENGINE': 'analytics_engine',
                 'VIDEO_BUCKET': 'r2_bucket', 'VIEWS': 'kv_namespace', 'LIVE_RELAY': 'durable_object_namespace',
                 'CALL_RELAY': 'durable_object_namespace'}
     # Refuse to replace a deployment with extra resources absent from local config.
