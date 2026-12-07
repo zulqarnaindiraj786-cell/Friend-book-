@@ -2267,6 +2267,7 @@ public class FeedAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
         final TextView extraReactsTv, tagSummary, commentsSummary, likeEmojiTv, likeTxt, commentTxt, shareTxt;
         com.google.android.gms.ads.nativead.NativeAd currentNativeAd;
         com.google.android.gms.ads.nativead.NativeAd boundNativeAdViewTarget;
+        final FeedAdapter owner;
         int requestSeq = 0;
         int boundSlotOrdinal = -1;
         boolean adRequestInFlight = false;
@@ -2277,6 +2278,7 @@ public class FeedAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
         AdVH(ViewGroup parent) {
             super(android.view.LayoutInflater.from(parent.getContext())
                     .inflate(com.friendbook.social.R.layout.native_ad_layout, parent, false));
+            this.owner = FeedAdapter.this;
             final Context c = parent.getContext();
             nativeAdView = (com.google.android.gms.ads.nativead.NativeAdView) itemView;
             nativeAdView.setBackground(Ui.roundStroke(c, Ui.card(c), 10, Ui.div(c), 1));
@@ -2779,7 +2781,7 @@ public class FeedAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
                     clearPendingReveal();
                     list.post(() -> {
                         if (sequence == requestSeq && getBindingAdapterPosition() == position)
-                            FeedAdapter.this.notifyItemChanged(position);
+                            owner.notifyItemChanged(position);
                     });
                 }
                 @Override public void onScrollStateChanged(androidx.recyclerview.widget.RecyclerView rv, int state) {
