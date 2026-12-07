@@ -80,16 +80,13 @@ jobs:
             adb logcat -c || true
             adb shell am start -W -n com.friendbook.social/com.friendbook.social.SplashActivity > launch-smoke-start.log 2>&1 || true
             while IFS= read -r line; do echo "::notice::launch-start $line"; done < launch-smoke-start.log
-            sleep 15
-            adb shell ps -A > launch-smoke-process.log || true
-            if grep -q 'com.friendbook.social' launch-smoke-process.log; then
-              echo '::notice::Cold launch process remained alive for 15 seconds.'
-            else
+            if ! grep -q 'Status: ok' launch-smoke-start.log || ! grep -Eq 'Activity: com.friendbook.social/\.(auth.LoginActivity|main.MainActivity)' launch-smoke-start.log; then
               adb logcat -b all -d -v threadtime > launch-smoke-logcat.log || true
               grep -Ei 'FATAL EXCEPTION|AndroidRuntime|Fatal signal|com.friendbook.social|Process .*died|Exception|Unable to start' launch-smoke-logcat.log | tail -100 | while IFS= read -r line; do echo "::error::$line"; done
-              echo '::error::FriendBook did not stay running after cold launch.'
+              echo '::error::Cold launch did not reach the login or home Activity.'
               exit 1
             fi
+            echo '::notice::Cold launch reached login/home and Android reported Status: ok.'
       - uses: actions/upload-artifact@v4
         if: github.event_name == 'workflow_dispatch' && inputs.launch_smoke && always()
         with:
