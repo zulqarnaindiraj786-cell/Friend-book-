@@ -82,7 +82,7 @@ jobs:
             echo '::notice::launch-smoke verify-foreground'
             if ! adb shell pidof com.friendbook.social > launch-smoke-process.log; then
               adb logcat -d -v time > launch-smoke-logcat.log || true
-              tail -300 launch-smoke-logcat.log
+              grep -Ei 'FATAL EXCEPTION|AndroidRuntime|Fatal signal|com.friendbook.social|Process .*died|Exception' launch-smoke-logcat.log | tail -100 | while IFS= read -r line; do echo "::error::$line"; done
               echo '::error::FriendBook process was not alive after cold launch.'
               exit 1
             fi
