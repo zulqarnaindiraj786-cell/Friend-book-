@@ -91,7 +91,15 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
-        if (!Fb.signedIn()) { finish(); return; }
+        if (!Fb.signedIn()) {
+            // Auth can expire between the launcher/SplashActivity check and this
+            // Activity creation. Finishing silently drops the user back to Home,
+            // which looks like the app immediately closes. Route to sign-in instead.
+            startActivity(new Intent(this, com.friendbook.social.auth.LoginActivity.class));
+            overridePendingTransition(0, 0);
+            finish();
+            return;
+        }
         activeInstance = this;
         // Advance friendbook discovery epoch on every app open so user greets fresh posts, videos & ads!
         FeedAlgorithm.onColdAppLaunch(this);
