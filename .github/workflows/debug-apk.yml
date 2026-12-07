@@ -69,6 +69,7 @@ jobs:
           arch: x86_64
           disable-animations: true
           script: |
+            set +e
             set -u
             echo '::notice::launch-smoke install'
             echo "::notice::workspace $GITHUB_WORKSPACE"
@@ -85,12 +86,13 @@ jobs:
             EXIT_INFO="$(adb shell dumpsys activity exit-info com.friendbook.social 2>&1 | tail -25 | tr '\n' ' ')"
             echo "::notice::launch-smoke exit-info=$EXIT_INFO"
             echo '::notice::launch-smoke dump-login-ui'
-            adb shell uiautomator dump /sdcard/friendbook-window.xml || true
-            adb pull /sdcard/friendbook-window.xml friendbook-window.xml || true
-            if [ ! -s friendbook-window.xml ] || ! grep -Eq 'Log In|Home|News Feed' friendbook-window.xml; then
-              adb logcat -b crash -d -v threadtime > launch-smoke-logcat.log || true
-              while IFS= read -r line; do echo "::error::$line"; done < launch-smoke-logcat.log
-              echo '::error::Cold launch did not expose a recognized login/home screen.'
+            adb shell uiautomator dump /sdcard/friendbook-window.xml >/tmp/friendbook-ui-dump.log 2>&1
+            DUMP_STATUS=$?
+            adb pull /sdcard/friendbook-window.xml friendbook-window.xml >/tmp/friendbook-ui-pull.log 2>&1
+            if [ "$DUMP_STATUS" -ne 0 ] || [ ! -s friendbook-window.xml ] || ! grep -Eq 'Log In|Home|News Feed' friendbook-window.xml; then
+              adb logcat -b all -d -v threadtime > launch-smoke-logcat.log || true
+              grep -Ei 'FATAL EXCEPTION|AndroidRuntime|Fatal signal|com.friendbook.social|Process .*died|Exception|Unable to start' launch-smoke-logcat.log | tail -100 | while IFS= read -r line; do echo "::error::$line"; done
+              echo "::error::UI dump status=$DUMP_STATUS pid=$APP_PID exit-info=$EXIT_INFO"
               exit 1
             fi
             echo '::notice::Cold launch remained foregrounded and exposed its first screen.'
