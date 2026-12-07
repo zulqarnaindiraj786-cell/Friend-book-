@@ -3,7 +3,6 @@ import { recordInboxSortCost, inboxSeekSize, initialInboxSeekSize, suspendInboxS
 import { writeAttribution } from './write-attribution.js';
 import { accountStatus } from './account-access.js';
 import { pushCommittedChat } from './fcm-push.js';
-import { profileAudience } from './profile-audience.js';
 import { mapBounded } from './map-bounded.js';
 import { engagementSummary, batchEngagementReads, MAX_FEED_ENGAGEMENT_PAGE } from './interactions.js';
 import { requestAccountReads, readD1DocumentFields, toFirestoreFields, fromFirestoreValue } from './app-documents.js';
@@ -3634,11 +3633,11 @@ export async function firestoreDocuments(request, env, identity, chatRetry=0, ct
     try { view = parts[0] === 'groups' ? groupReadView(uid,document.data,await trustedGroupOwner(db,docPath)) : parts[0] === 'friends' ? friendshipReadView(uid, document.data) : profileReadView(docPath, uid, document.data, isPaymentAdmin(env,uid)); }
     catch { return json({error:'Read unavailable'},503); }
     if (view === null) return json({ error: 'Forbidden' }, 403);
-    if (parts[0]==='users' && parts.length===2 && url.searchParams.get('profileAudience')==='1') {
-      // Counting is opt-in and a failed aggregate must not fail the profile.
-      try { view={...view,...await profileAudience(db,parts[1],uid,document.data.followers,document.data.friendsCount)}; }
-      catch { /* The client can show the ordinary follower count. */ }
-    }
+    // Do not compute the optional profileAudience graph here. It enumerates
+    // every follower/friend/request for a display-only count and can read
+    // thousands of D1 rows for one profile open. The client uses its existing
+    // follower/friend count fallback; profile/content authorization above stays
+    // authoritative and unchanged.
     document.data = parts[0]==='config' ? adsView(view) : view;
     return json(document);
   }

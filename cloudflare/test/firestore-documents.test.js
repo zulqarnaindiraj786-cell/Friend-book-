@@ -24,8 +24,10 @@ test('Firestore-compatible D1 endpoint accepts Firebase UIDs containing x', asyn
   sql.exec(schema);
   sql.exec(mirrorMigration);
   sql.exec(socialGuardSchema);
+  let profileAudienceQueries=0;
   const db = {
     prepare(query) {
+      if (/WITH\s+audience\s*\(uid\)/i.test(query)) profileAudienceQueries++;
       const stmt = sql.prepare(query);
       return {
         bind(...args) {
@@ -62,6 +64,15 @@ test('Firestore-compatible D1 endpoint accepts Firebase UIDs containing x', asyn
   const document = await read.json();
   assert.equal(document.exists, true);
   assert.equal(document.data.displayName, 'D1 proof');
+  const audienceRead = await app.fetch(new Request(`https://example.test/v1/firestore/document?path=users/${uid}&profileAudience=1`, {
+    headers: {authorization: 'Bearer proof-token'},
+  }), {DB: db, FIREBASE_PROJECT_ID: 'friendbook-test'});
+  assert.equal(audienceRead.status, 200);
+  const audienceDocument = await audienceRead.json();
+  assert.equal(audienceDocument.data.displayName, 'D1 proof');
+  assert.equal(audienceDocument.data.profileAudienceCount, undefined);
+  assert.equal(audienceDocument.data.profileAudienceIncludesViewer, undefined);
+  assert.equal(profileAudienceQueries, 0, 'legacy optional query parameter must not enumerate the entire relationship graph');
   const patch = await app.fetch(new Request(`https://example.test/v1/firestore/document?path=users/${uid}`, {
     method:'PATCH', headers:{authorization:'Bearer proof-token','content-type':'application/json'},
     body:JSON.stringify({fields:{displayName:'Patched name'}}),

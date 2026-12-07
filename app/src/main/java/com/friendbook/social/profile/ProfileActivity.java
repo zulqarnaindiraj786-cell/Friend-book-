@@ -952,7 +952,9 @@ public class ProfileActivity extends Activity implements FeedAdapter.Host {
     private void startProfileListeners() {
         final String actor=profileActor;final int generation=profileStartGeneration;
         if(!activeProfile(actor,generation))return;
-        com.friendbook.social.d1.documents.DocumentReference profileRef=Fb.db().collection("users").document(uid).withProfileAudience();
+        // Profile audience enumeration is an expensive optional D1 graph query.
+        // The profile UI already has a privacy-safe follower/friend count fallback.
+        com.friendbook.social.d1.documents.DocumentReference profileRef=Fb.db().collection("users").document(uid);
         com.friendbook.social.d1.documents.EventListener<DocumentSnapshot> profileResult=(d,err)->{
                     if(!activeProfile(actor,generation))return;
                     if (d == null) {
