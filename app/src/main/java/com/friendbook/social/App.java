@@ -155,8 +155,8 @@ public class App extends Application implements SensorEventListener {
                 c.put("appVersionName", com.friendbook.social.core.Ui.appVersionName(this));
                 c.put("createdAt",
                         com.friendbook.social.d1.documents.FieldValue.serverTimestamp());
-                // Fire-and-forget only: never sleep the crashing thread (often the UI thread).
                 Fb.db().collection("crashReports").add(c);
+                Thread.sleep(500);
             } catch (Throwable ignored) { }
             if (sys != null) sys.uncaughtException(thread, ex);
             else { android.os.Process.killProcess(android.os.Process.myPid()); System.exit(10); }

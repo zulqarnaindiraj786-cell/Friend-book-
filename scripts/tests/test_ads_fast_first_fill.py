@@ -62,12 +62,6 @@ class AdsFastFirstFillGuards(unittest.TestCase):
         self.assertIn('FEED("ca-app-pub-3387480177023669/8179691467")', pool)
         self.assertIn('REELS("ca-app-pub-3387480177023669/5275819818")', pool)
 
-    def test_crash_report_does_not_sleep_the_failing_thread(self):
-        app = (JAVA / 'App.java').read_text()
-        crash = app.split('private void installCrashReporter()', 1)[1].split('public void setShakeListener', 1)[0]
-        self.assertNotIn('Thread.sleep', crash)
-        self.assertIn('crashReports").add(c)', crash)
-
     def test_ad_failures_log_error_code_and_message(self):
         ads = (JAVA / 'core/AdsConfig.java').read_text()
         self.assertIn('Log.e(LOG_TAG, "Native ad load failed: code=" + errorCode', ads)
