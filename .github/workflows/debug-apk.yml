@@ -92,24 +92,12 @@ jobs:
             adb shell cat /sdcard/friendbook-window.xml > launch-smoke-window.xml 2>&1 || true
             adb logcat -d -b crash -v brief > launch-smoke-crash.log 2>&1 || true
             adb logcat -d -s AndroidRuntime:E ActivityManager:E DEBUG:E > launch-smoke-errors.log 2>&1 || true
-            python3 - <<'PY'
-            from pathlib import Path
-            import re
-            for name in ('launch-smoke-pid.log','launch-smoke-uiautomator.log','launch-smoke-window.xml',
-                         'launch-smoke-activities.log','launch-smoke-windows.log','launch-smoke-crash.log','launch-smoke-errors.log'):
-                text=Path(name).read_text(errors='replace') if Path(name).exists() else '<missing>'
-                lines=text.splitlines() or ['<empty>']
-                if name.endswith('activities.log'):
-                    lines=[line for line in lines if 'ResumedActivity' in line or 'topResumedActivity' in line or 'mFocusedActivity' in line] or ['No resumed-activity line found']
-                if name.endswith('windows.log'):
-                    lines=[line for line in lines if 'mCurrentFocus' in line or 'mFocusedApp' in line] or ['No current-focus line found']
-                if name.endswith('window.xml'):
-                    labels=re.findall(r'text="([^"]*)"', text)
-                    lines=['UI labels: '+repr(labels[:80])]
-                for line in lines[:30]:
-                    safe=line.replace('%','%25').replace('\r',' ').replace('\n',' ')[:450]
-                    print(f'::notice::diag {name}: {safe}')
-            PY
+            echo "::notice::friendbook pid: $(cat launch-smoke-pid.log 2>/dev/null || echo missing)"
+            grep -E 'ResumedActivity|topResumedActivity|mFocusedActivity' launch-smoke-activities.log | head -8 | while IFS= read -r line; do echo "::notice::activity $line"; done
+            grep -E 'mCurrentFocus|mFocusedApp' launch-smoke-windows.log | head -8 | while IFS= read -r line; do echo "::notice::window $line"; done
+            grep -o 'text="[^"]*"' launch-smoke-window.xml | head -80 | while IFS= read -r line; do echo "::notice::ui $line"; done
+            grep -E 'FATAL EXCEPTION|AndroidRuntime|ANR in|am_crash|has died|Force finishing' launch-smoke-crash.log launch-smoke-errors.log | head -80 | while IFS= read -r line; do echo "::error::runtime $line"; done
+            cat launch-smoke-uiautomator.log | while IFS= read -r line; do echo "::notice::uiautomator $line"; done
             if [ ! -s launch-smoke-pid.log ]; then
               echo '::error::FriendBook process exited after launch; crash logs were emitted as diagnostics.'
               exit 1
