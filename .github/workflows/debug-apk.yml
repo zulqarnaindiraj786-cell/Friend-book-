@@ -87,22 +87,29 @@ jobs:
             sleep 8
             adb shell pidof com.friendbook.social > launch-smoke-pid.log 2>&1 || true
             adb shell dumpsys activity activities > launch-smoke-activities.log 2>&1 || true
+            adb shell dumpsys window windows > launch-smoke-windows.log 2>&1 || true
             adb shell uiautomator dump /sdcard/friendbook-window.xml > launch-smoke-uiautomator.log 2>&1 || true
             adb shell cat /sdcard/friendbook-window.xml > launch-smoke-window.xml 2>&1 || true
             adb logcat -d -b crash -v brief > launch-smoke-crash.log 2>&1 || true
             adb logcat -d -s AndroidRuntime:E ActivityManager:E DEBUG:E > launch-smoke-errors.log 2>&1 || true
-            while IFS= read -r line; do echo "::notice::launch-pid $line"; done < launch-smoke-pid.log
+            for file in launch-smoke-pid.log launch-smoke-uiautomator.log launch-smoke-window.xml launch-smoke-activities.log launch-smoke-windows.log launch-smoke-crash.log launch-smoke-errors.log; do
+              echo "::group::${file}"
+              cat "$file" || true
+              echo '::endgroup::'
+            done
             if [ ! -s launch-smoke-pid.log ]; then
-              echo '::error::FriendBook process exited after launch.'
-              cat launch-smoke-crash.log launch-smoke-errors.log
+              echo '::error::FriendBook process exited after launch; see crash/error log groups above.'
               exit 1
             fi
-            grep -Eq 'Log In|Continue with Google|Create New Account' launch-smoke-window.xml || {
-              echo '::error::Login UI controls did not appear in the clean-emulator window dump.'
-              cat launch-smoke-window.xml launch-smoke-crash.log launch-smoke-errors.log
+            if ! grep -Eq 'mResumedActivity.*(LoginActivity|MainActivity)|topResumedActivity=.*(LoginActivity|MainActivity)' launch-smoke-activities.log; then
+              echo '::error::FriendBook is not the resumed activity after cold launch; see activity/window/crash groups above.'
               exit 1
-            }
-            echo '::notice::Cold launch stayed alive and login controls rendered.'
+            fi
+            if ! grep -Eqi 'text="(Log In|Continue with Google|Create New Account)"' launch-smoke-window.xml; then
+              echo '::error::Login action labels are absent from the accessibility hierarchy; see UI dump and crash groups above.'
+              exit 1
+            fi
+            echo '::notice::Cold launch stayed alive, LoginActivity remained resumed, and login actions rendered.'
       - uses: actions/upload-artifact@v4
         if: github.event_name == 'workflow_dispatch' && inputs.launch_smoke && always()
         with:
