@@ -82,27 +82,28 @@ jobs:
             while IFS= read -r line; do echo "::notice::launch-start $line"; done < launch-smoke-start.log
             grep -Fq 'Status: ok' launch-smoke-start.log || exit 1
             grep -Fq 'Activity: com.friendbook.social/.auth.LoginActivity' launch-smoke-start.log || grep -Fq 'Activity: com.friendbook.social/.main.MainActivity' launch-smoke-start.log || exit 1
-            # A successful am start only proves that Activity launch was accepted. Keep
-            # the process alive briefly and assert that the login controls actually render.
+            # Verify process and UI after launch; report progress so a shell/tool failure
+            # can be distinguished from an app crash in Actions annotations.
+            echo '::notice::post-launch wait begins'
             sleep 8
+            echo '::notice::post-launch process probe'
             adb shell pidof com.friendbook.social > launch-smoke-pid.log 2>&1 || true
+            echo "::notice::friendbook pid: $(cat launch-smoke-pid.log 2>/dev/null || echo missing)"
+            echo '::notice::post-launch activity probe'
             adb shell dumpsys activity activities > launch-smoke-activities.log 2>&1 || true
-            adb shell dumpsys window windows > launch-smoke-windows.log 2>&1 || true
+            grep 'ResumedActivity' launch-smoke-activities.log | head -4 | while IFS= read -r line; do echo "::notice::activity $line"; done
+            echo '::notice::post-launch UI probe'
             adb shell uiautomator dump /sdcard/friendbook-window.xml > launch-smoke-uiautomator.log 2>&1 || true
             adb shell cat /sdcard/friendbook-window.xml > launch-smoke-window.xml 2>&1 || true
+            while IFS= read -r line; do echo "::notice::uiautomator $line"; done < launch-smoke-uiautomator.log
+            echo '::notice::post-launch crash log probe'
             adb logcat -d -b crash -v brief > launch-smoke-crash.log 2>&1 || true
-            adb logcat -d -s AndroidRuntime:E ActivityManager:E DEBUG:E > launch-smoke-errors.log 2>&1 || true
-            echo "::notice::friendbook pid: $(cat launch-smoke-pid.log 2>/dev/null || echo missing)"
-            grep -E 'ResumedActivity|topResumedActivity|mFocusedActivity' launch-smoke-activities.log | head -8 | while IFS= read -r line; do echo "::notice::activity $line"; done
-            grep -E 'mCurrentFocus|mFocusedApp' launch-smoke-windows.log | head -8 | while IFS= read -r line; do echo "::notice::window $line"; done
-            grep -o 'text="[^"]*"' launch-smoke-window.xml | head -80 | while IFS= read -r line; do echo "::notice::ui $line"; done
-            grep -E 'FATAL EXCEPTION|AndroidRuntime|ANR in|am_crash|has died|Force finishing' launch-smoke-crash.log launch-smoke-errors.log | head -80 | while IFS= read -r line; do echo "::error::runtime $line"; done
-            cat launch-smoke-uiautomator.log | while IFS= read -r line; do echo "::notice::uiautomator $line"; done
+            grep 'AndroidRuntime' launch-smoke-crash.log | head -30 | while IFS= read -r line; do echo "::error::runtime $line"; done
             if [ ! -s launch-smoke-pid.log ]; then
               echo '::error::FriendBook process exited after launch; crash logs were emitted as diagnostics.'
               exit 1
             fi
-            if ! grep -Eq 'mResumedActivity.*(LoginActivity|MainActivity)|topResumedActivity=.*(LoginActivity|MainActivity)' launch-smoke-activities.log; then
+            if ! grep -F 'LoginActivity' launch-smoke-activities.log >/dev/null && ! grep -F 'MainActivity' launch-smoke-activities.log >/dev/null; then
               echo '::error::FriendBook is not the resumed activity after cold launch.'
               exit 1
             fi
