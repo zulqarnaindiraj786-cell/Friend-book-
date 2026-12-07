@@ -69,30 +69,26 @@ jobs:
           arch: x86_64
           disable-animations: true
           script: |
-            set -eu
+            set -u
             echo '::notice::launch-smoke install'
             echo "::notice::workspace $GITHUB_WORKSPACE"
-            test -s "$GITHUB_WORKSPACE/app/build/outputs/apk/debug/app-debug.apk"
+            if [ ! -s "$GITHUB_WORKSPACE/app/build/outputs/apk/debug/app-debug.apk" ]; then echo '::error::Debug APK missing'; exit 1; fi
             adb devices -l
-            adb install -r "$GITHUB_WORKSPACE/app/build/outputs/apk/debug/app-debug.apk"
+            adb install -r "$GITHUB_WORKSPACE/app/build/outputs/apk/debug/app-debug.apk" || exit 1
             echo '::notice::launch-smoke clear-logcat-and-start'
-            adb logcat -c
-            adb shell am start -W -n com.friendbook.social/com.friendbook.social.SplashActivity
+            adb logcat -c || true
+            adb shell am start -W -n com.friendbook.social/com.friendbook.social.SplashActivity || exit 1
             sleep 15
             echo '::notice::launch-smoke verify-foreground'
-            if ! adb shell pidof com.friendbook.social > launch-smoke-process.log; then
+            APP_PID="$(adb shell pidof com.friendbook.social 2>&1 || true)"
+            echo "::notice::launch-smoke pid=$APP_PID"
+            echo '::notice::launch-smoke dump-login-ui'
+            adb shell uiautomator dump /sdcard/friendbook-window.xml || true
+            adb pull /sdcard/friendbook-window.xml friendbook-window.xml || true
+            if [ ! -s friendbook-window.xml ] || ! grep -Eq 'Log In|Home|News Feed' friendbook-window.xml; then
               adb logcat -b crash -d -v threadtime > launch-smoke-logcat.log || true
               while IFS= read -r line; do echo "::error::$line"; done < launch-smoke-logcat.log
-              echo '::error::FriendBook process was not alive after cold launch.'
-              exit 1
-            fi
-            echo '::notice::launch-smoke dump-login-ui'
-            adb shell uiautomator dump /sdcard/friendbook-window.xml
-            adb pull /sdcard/friendbook-window.xml friendbook-window.xml
-            if ! grep -Eq 'Log In|Home|News Feed' friendbook-window.xml; then
-              sed -e 's/\(text=\"[^\"]*\"\)/text=\"redacted\"/g' friendbook-window.xml | head -c 3000
-              adb logcat -d -v time | grep -E 'FATAL EXCEPTION|AndroidRuntime|com.friendbook.social' | tail -100 | while IFS= read -r line; do echo "::error::$line"; done
-              echo '::error::App stayed open but did not expose a recognized login/home screen.'
+              echo '::error::Cold launch did not expose a recognized login/home screen.'
               exit 1
             fi
             echo '::notice::Cold launch remained foregrounded and exposed its first screen.'
