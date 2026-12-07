@@ -7,6 +7,9 @@ on:
         required: true
         default: friendbook-2.10.42-signed-1f3413d2
         type: string
+  push:
+    branches: [arena/b52bc74d-friend-book]
+    paths: ['.github/workflows/android-launch-smoke.yml']
 permissions:
   contents: read
 jobs:
