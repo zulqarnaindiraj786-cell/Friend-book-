@@ -520,7 +520,7 @@ public class FeedAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
         Context c = parent.getContext();
         if (viewType == VT_HEADER) return new HeaderVH(c);
         if (viewType == VT_FOOTER) return new FooterVH(c);
-        if (viewType >= VT_AD) return new AdVH(parent);
+        if (viewType >= VT_AD) return new AdVH(parent, this);
         return new PostVH(c);
     }
 
@@ -2275,10 +2275,10 @@ public class FeedAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
         androidx.recyclerview.widget.RecyclerView pendingRevealList;
         androidx.recyclerview.widget.RecyclerView.OnScrollListener pendingRevealListener;
 
-        AdVH(ViewGroup parent) {
+        AdVH(ViewGroup parent, FeedAdapter owner) {
             super(android.view.LayoutInflater.from(parent.getContext())
                     .inflate(com.friendbook.social.R.layout.native_ad_layout, parent, false));
-            this.owner = FeedAdapter.this;
+            this.owner = owner;
             final Context c = parent.getContext();
             nativeAdView = (com.google.android.gms.ads.nativead.NativeAdView) itemView;
             nativeAdView.setBackground(Ui.roundStroke(c, Ui.card(c), 10, Ui.div(c), 1));
