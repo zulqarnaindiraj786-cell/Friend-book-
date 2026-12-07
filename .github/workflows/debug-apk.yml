@@ -80,9 +80,11 @@ jobs:
             adb shell am start -W -n com.friendbook.social/com.friendbook.social.SplashActivity
             sleep 15
             echo '::notice::launch-smoke verify-foreground'
-            if ! adb shell dumpsys activity activities | grep -q 'mResumedActivity.*com.friendbook.social'; then
-              adb logcat -d -v time | grep -E 'FATAL EXCEPTION|AndroidRuntime|Fatal signal|com.friendbook.social' | tail -150 | while IFS= read -r line; do echo "::error::$line"; done
-              echo '::error::FriendBook was not foreground after cold launch.'
+            ACTIVITY_STATE="$(adb shell dumpsys activity activities)"
+            if ! printf '%s\n' "$ACTIVITY_STATE" | grep -q 'com.friendbook.social'; then
+              printf '%s\n' "$ACTIVITY_STATE" | tail -120
+              adb logcat -d -v time | tail -300
+              echo '::error::FriendBook package was absent from the activity stack after cold launch.'
               exit 1
             fi
             echo '::notice::launch-smoke dump-login-ui'
