@@ -16,4 +16,5 @@ class HomeScrollStability(unittest.TestCase):
         structural = adapter.split('public void setPosts(', 1)[1].split('private static boolean sameReactionsSignature', 1)[0]
         self.assertNotIn('notifyDataSetChanged();', structural)
         self.assertIn('dispatchRowDiff(before,false);', structural)
-        self.assertIn('if (getBindingAdapterPosition()<=first) return;', adapter)
+        self.assertIn('if (position <= first) return;', adapter)
+        self.assertIn('revealAfterSafeScroll(list,mySeq);', adapter)
