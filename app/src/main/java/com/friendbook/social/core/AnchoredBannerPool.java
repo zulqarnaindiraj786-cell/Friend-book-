@@ -267,7 +267,7 @@ public final class AnchoredBannerPool {
         diagnostic.failed++;
         diagnostic.lastFailure = reason;
         diagnostic.status = "Retry scheduled";
-        android.util.Log.w("FriendBookAds", placement + " banner: " + reason);
+        android.util.Log.e("FriendBookAds", placement + " banner load failed: " + reason);
         recovering = true;
         retryAfter = android.os.SystemClock.elapsedRealtime() + RETRY_MS;
         pump();

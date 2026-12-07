@@ -27,6 +27,14 @@ public final class ConsentManager {
     private static final long SDK_BOOT_PRELOAD_FALLBACK_MS = 4_000L;
     private static final android.os.Handler MAIN_HANDLER =
             new android.os.Handler(android.os.Looper.getMainLooper());
+    // Keep SDK startup work off Application.onCreate's main thread; callback/UI work is
+    // marshalled back through MAIN_HANDLER by markReadyAndFlush.
+    private static final java.util.concurrent.ExecutorService ADS_INIT_EXECUTOR =
+            java.util.concurrent.Executors.newSingleThreadExecutor(r -> {
+                Thread t = new Thread(r, "friendbook-ads-init");
+                t.setDaemon(true);
+                return t;
+            });
     private static final java.util.List<Runnable> PENDING_READY_CALLBACKS =
             new java.util.ArrayList<>();
     private static final java.util.List<Runnable> SDK_READY_CALLBACKS =
@@ -210,11 +218,11 @@ public final class ConsentManager {
             }
         }
         if (mobileAdsInitStarted.compareAndSet(false, true)) {
-            // Restore the last known-good startup contract: Mobile Ads initialization is kicked
-            // off on the main thread. Older code invoked this directly from Application.onCreate;
-            // keep that SDK contract while retaining the bounded callback fallback below.
+            // Do not make Application.onCreate wait on Play Services/WebView ads startup.
+            // MobileAds initialization is asynchronous; UI and ad-pool callbacks are posted
+            // back to MAIN_HANDLER after the SDK callback (or bounded fallback).
             MAIN_HANDLER.postDelayed(() -> markReadyAndFlush(appCtx, false), 900L);
-            Runnable initialize = () -> {
+            ADS_INIT_EXECUTOR.execute(() -> {
                 try {
                     MobileAds.initialize(appCtx, initializationStatus -> {
                         Log.i(AdsConfig.LOG_TAG, "MobileAds SDK initialized (App ID: "
@@ -226,9 +234,7 @@ public final class ConsentManager {
                     Log.e(AdsConfig.LOG_TAG, "MobileAds.initialize failed: " + t.getMessage(), t);
                     markReadyAndFlush(appCtx, true);
                 }
-            };
-            if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) initialize.run();
-            else MAIN_HANDLER.post(initialize);
+            });
         }
     }
 
