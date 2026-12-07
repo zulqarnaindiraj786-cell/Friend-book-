@@ -47,6 +47,7 @@ public final class ContentSafetyEngine {
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static final Set<String> SCANNED_SAFE_IDS = Collections.synchronizedSet(new HashSet<>());
     private static final Set<String> DELETED_IDS = Collections.synchronizedSet(new HashSet<>());
+    private static final Set<List<String>> SUBMITTED_ACTIONS = Collections.synchronizedSet(new HashSet<>());
 
     /** Zero-tolerance Child Sexual Abuse / Exploitation (CSAE) patterns. */
     private static final Pattern CSAE_PATTERN = Pattern.compile(
@@ -190,9 +191,15 @@ public final class ContentSafetyEngine {
             return analyzeVideoUri(ctx, uri);
         } else {
             Bitmap bmp = decodeSampledBitmap(ctx, uri, 96);
-            if (bmp == null) return Verdict.safe();
+            // Never treat an unreadable/unsupported upload as verified safe. Upload callers
+            // must retry with a decodable image rather than silently bypassing the scan.
+            if (bmp == null) return Verdict.block("scan_unavailable",
+                    "Could not scan this photo safely. Please choose another image and try again.");
             try {
-                return analyzeBitmap(bmp);
+                Verdict local = analyzeBitmap(bmp);
+                if (local.unsafe) return local;
+                Verdict ai = CloudflareContentSafety.scan(java.util.Collections.singletonList(bmp));
+                return ai == null ? local : ai; // Daily AI allowance exhausted: use the on-device scanner.
             } finally {
                 try { bmp.recycle(); } catch (Throwable ignored) {}
             }
@@ -202,6 +209,7 @@ public final class ContentSafetyEngine {
     /** Multi-frame video visual safety scanner using MediaMetadataRetriever. */
     private static Verdict analyzeVideoUri(Context ctx, Uri uri) {
         MediaMetadataRetriever mmr = new MediaMetadataRetriever();
+        java.util.ArrayList<Bitmap> aiFrames = new java.util.ArrayList<>(4);
         try {
             mmr.setDataSource(ctx, uri);
             String durStr = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION);
@@ -209,31 +217,41 @@ public final class ContentSafetyEngine {
             if (durStr != null) {
                 try { durMs = Math.max(1000L, Long.parseLong(durStr)); } catch (NumberFormatException ignored) {}
             }
-            double[] fracs = {0.12, 0.32, 0.52, 0.72, 0.88};
+            // Sample more evenly so short explicit segments are less likely to slip between keyframes.
+            double[] fracs = {0.05, 0.13, 0.21, 0.29, 0.37, 0.45, 0.53, 0.61, 0.69, 0.77, 0.85, 0.93};
             int unsafeFrames = 0;
+            int decodedFrames = 0;
             Verdict firstHit = null;
             for (double f : fracs) {
                 long timeUs = (long) (durMs * f * 1000L);
                 Bitmap frame = mmr.getFrameAtTime(timeUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC);
                 if (frame == null) continue;
+                decodedFrames++;
                 try {
                     Bitmap small = Bitmap.createScaledBitmap(frame, 96, 96, true);
                     Verdict v = analyzeBitmap(small);
                     if (small != frame) small.recycle();
+                    if (!v.unsafe && aiFrames.size() < 3 && (decodedFrames == 1 || decodedFrames == 5 || decodedFrames == 9))
+                        aiFrames.add(Bitmap.createScaledBitmap(frame, 256, 256, true));
                     if (v.unsafe) {
                         unsafeFrames++;
                         if (firstHit == null) firstHit = v;
-                        // Immediate block if 2+ keyframes across timeline show explicit nudity/gore
-                        if (unsafeFrames >= 2) return firstHit;
+                        // One positively classified keyframe is enough to stop publication.
+                        if (unsafeFrames >= 1) return firstHit;
                     }
                 } finally {
                     try { frame.recycle(); } catch (Throwable ignored) {}
                 }
             }
-            return Verdict.safe();
+            if (decodedFrames == 0) return Verdict.block("scan_unavailable",
+                    "Could not inspect this video. Please re-export or choose another video and try again.");
+            Verdict ai = CloudflareContentSafety.scan(aiFrames);
+            return ai == null ? Verdict.safe() : ai; // AI daily allowance exhausted: local 12-frame scanner already passed.
         } catch (Throwable ignored) {
-            return Verdict.safe();
+            return Verdict.block("scan_unavailable",
+                    "Could not scan this video safely. Please choose another video and try again.");
         } finally {
+            for (Bitmap frame : aiFrames) try { frame.recycle(); } catch (Throwable ignored) {}
             try { mmr.release(); } catch (Throwable ignored) {}
         }
     }
@@ -491,6 +509,10 @@ public final class ContentSafetyEngine {
             MAIN.post(onDeletedUi);
         }
 
+        // Cache/local UI suppression must still happen for every caller, but a
+        // cached flagged document must not submit flag/delete/report on each paint.
+        final String actor=Fb.uid();
+        if(actor==null || actor.isEmpty() || !SUBMITTED_ACTIONS.add(java.util.Arrays.asList(actor,collection,docId)))return;
         try {
             // 1. Mark safetyFlagged=true first (allowed by signedIn() update rule), then delete!
             Map<String, Object> flag = new HashMap<>();
@@ -498,10 +520,12 @@ public final class ContentSafetyEngine {
             flag.put("safetyCategory", category == null ? "policy_violation" : category);
             Fb.db().collection(collection).document(docId)
                     .set(flag, SetOptions.merge())
-                    .addOnSuccessListener(x ->
-                            Fb.db().collection(collection).document(docId).delete())
-                    .addOnFailureListener(e ->
-                            Fb.db().collection(collection).document(docId).delete());
+                    .addOnSuccessListener(x -> {
+                        if(actor.equals(Fb.uid()))Fb.db().collection(collection).document(docId).delete();
+                    })
+                    .addOnFailureListener(e -> {
+                        if(actor.equals(Fb.uid()))Fb.db().collection(collection).document(docId).delete();
+                    });
 
             // 2. Log automated safety action for Admin transparency
             Map<String, Object> audit = new HashMap<>();
@@ -511,7 +535,7 @@ public final class ContentSafetyEngine {
             audit.put("type", "auto_safety_deleted");
             audit.put("category", category == null ? "policy_violation" : category);
             audit.put("reason", reason == null ? "Automated content safety deletion" : reason);
-            audit.put("reportedBy", Fb.uid() != null ? Fb.uid() : "auto_safety_engine");
+            audit.put("reportedBy", actor);
             audit.put("createdAt", FieldValue.serverTimestamp());
             Fb.db().collection("reports").add(audit);
         } catch (Throwable ignored) {}

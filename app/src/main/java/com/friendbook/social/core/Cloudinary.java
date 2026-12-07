@@ -239,9 +239,11 @@ public class Cloudinary {
             s1.close();
             if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null;
 
-            boolean slow2g = FastCache.isSlow2G(ctx);
-            int maxDim = slow2g ? 720 : (Prefs.turbo2g(ctx) ? 1080 : 1440);
-            int quality = slow2g ? 60 : (Prefs.turbo2g(ctx) ? 75 : 85);
+            boolean slow2g = FastCache.isSlow2G(ctx) || Prefs.dataSaver(ctx);
+            // Upload target: approximately 100–150 KB while retaining a social-feed
+            // resolution. Only reduce dimensions modestly if quality tuning alone cannot fit.
+            int maxDim = slow2g ? 960 : 1440;
+            int quality = slow2g ? 76 : 84;
 
             int sample = 1;
             int w = bounds.outWidth, h = bounds.outHeight;
@@ -268,10 +270,28 @@ public class Cloudinary {
                 bmp = scaled;
             }
 
-            ByteArrayOutputStream bos = new ByteArrayOutputStream(64 * 1024);
-            bmp.compress(Bitmap.CompressFormat.JPEG, quality, bos);
+            byte[] compressed = null;
+            // Tune JPEG quality first (no dimension loss), then make one gentle
+            // downscale if needed. Very small originals are never enlarged.
+            for (int q = quality; q >= 58; q -= 6) {
+                ByteArrayOutputStream bos = new ByteArrayOutputStream(64 * 1024);
+                if (!bmp.compress(Bitmap.CompressFormat.JPEG, q, bos)) continue;
+                compressed = bos.toByteArray();
+                if (compressed.length <= 150_000) break;
+            }
+            if (compressed != null && compressed.length > 150_000
+                    && Math.max(bmp.getWidth(), bmp.getHeight()) > 960) {
+                float ratio = 960f / Math.max(bmp.getWidth(), bmp.getHeight());
+                Bitmap smaller = Bitmap.createScaledBitmap(bmp,
+                        Math.max(1, Math.round(bmp.getWidth() * ratio)),
+                        Math.max(1, Math.round(bmp.getHeight() * ratio)), true);
+                if (smaller != bmp) bmp.recycle();
+                bmp = smaller;
+                ByteArrayOutputStream bos = new ByteArrayOutputStream(64 * 1024);
+                bmp.compress(Bitmap.CompressFormat.JPEG, 70, bos);
+                compressed = bos.toByteArray();
+            }
             bmp.recycle();
-            byte[] compressed = bos.toByteArray();
             Prefs.recordBytes(ctx, compressed.length, Math.max(0L, 1_800_000L - compressed.length));
             return compressed;
         } catch (Throwable t) {
@@ -365,7 +385,9 @@ public class Cloudinary {
 
                 byte[] compressedImg = compressImageFor2G(ctx, uri, mime);
                 boolean isVideo = mime.startsWith("video/");
-                if (!isVideo) {
+                final int r2BufferLimit = 25_000_000;
+                final long uploadSize = compressedImg != null ? compressedImg.length : queryUriLength(ctx, uri);
+                if (!isVideo && uploadSize <= r2BufferLimit) {
                     try {
                         byte[] r2Payload = compressedImg;
                         String r2Mime = compressedImg != null ? "image/jpeg" : mime;
@@ -375,11 +397,14 @@ public class Cloudinary {
                                 if (rawIn != null) {
                                     byte[] tmp = new byte[16 * 1024];
                                     int r;
+                                    boolean complete = true;
                                     while ((r = rawIn.read(tmp)) != -1) {
-                                        if (bos.size() + r > 25_000_000) break;
+                                        if (r > r2BufferLimit - bos.size()) { complete = false; break; }
                                         bos.write(tmp, 0, r);
                                     }
-                                    r2Payload = bos.toByteArray();
+                                    // Do not send a partial file. The existing streaming fallback
+                                    // reopens the original URI without the in-memory buffer limit.
+                                    if (complete) r2Payload = bos.toByteArray();
                                 }
                             }
                         }
@@ -406,7 +431,7 @@ public class Cloudinary {
                 }
                 String fname = "friendbook_" + System.currentTimeMillis() + "." + ext;
 
-                long totalBytes = compressedImg != null ? compressedImg.length : queryUriLength(ctx, uri);
+                long totalBytes = uploadSize;
 
                 // High-throughput 64 KB chunks for video (4x faster mobile socket throughput), 16 KB for 2G photos
                 int chunkSize = isVideo ? (64 * 1024) : (16 * 1024);

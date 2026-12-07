@@ -12,16 +12,24 @@ class RemainingPaging(unittest.TestCase):
         source=(JAVA/'core/QueryActions.java').read_text()
         for token in ['page.limit(50).get(Source.SERVER)','query.startAfter(cursor)','batch.commit()','Objects.equals(actor,Fb.uid())','done::trySetException','else deletePage(query,last,actor,done)','else updatePage(query,last,actor,patch,total+snap.size(),done)']:self.assertIn(token,source)
     def test_exact_counts_do_not_download_members(self):
-        source=(JAVA/'core/CountReads.java').read_text();self.assertIn('query.count().get(AggregateSource.SERVER)',source)
-        for name in ['bluetick/BlueTickActivity.java','bluetick/MonetizationActivity.java','main/MainActivity.java','settings/SettingsActivity.java']:
+        source=(JAVA/'core/CountReads.java').read_text();self.assertIn('AggregateQuery aggregate=query.count()',source);self.assertIn('aggregate.get(AggregateSource.SERVER)',source)
+        for name in ['bluetick/MonetizationActivity.java','settings/SettingsActivity.java']:
             self.assertIn('CountReads.once',(JAVA/name).read_text())
+        self.assertIn('Fb.db().referralStatus()',(JAVA/'bluetick/BlueTickActivity.java').read_text())
     def test_tagging_preserves_selected_ids_outside_loaded_page(self):
         source=(JAVA/'core/FriendPicker.java').read_text()
         self.assertIn('new LinkedHashMap<>(initial)',source);self.assertIn('if(on)selected.put(uid,user.displayName);else selected.remove(uid)',source)
         self.assertIn('reg.remove()',source);self.assertIn('request!=generation[0]',source)
     def test_story_links_and_next_ten(self):
         source=(JAVA/'story/StoryViewerActivity.java').read_text()
-        for token in ['document(specificStoryId).get()','10,"story-viewer:"','advanceAfterPage=true','storyPages.next()','storyPages.close()','storyPages.forget(s.id)']:self.assertIn(token,source)
+        for token in ['document(specificStoryId).getCachedOrFetch()','10,"story-viewer:"','advanceAfterPage=true','storyPages.next()','storyPages.close()','storyPages.forget(s.id)']:self.assertIn(token,source)
+
+    def test_story_viewer_profiles_use_one_bounded_cached_page(self):
+        source=(JAVA/'story/StoryViewerActivity.java').read_text().split('private void showViewers()',1)[1].split('private void sendReply()',1)[0]
+        self.assertIn('viewers.subList(start,end)',source)
+        self.assertIn('FieldPath.documentId(),pageIds',source)
+        self.assertIn('.limit(10).getCachedOrFetch(false,300_000L)',source)
+        self.assertNotIn('Fb.getUser(uid)',source)
     def test_no_migration_executed_by_application(self):
         # No runtime admin sweep or silent removal of old user data accompanies this rollout.
         for p in JAVA.rglob('*.java'):

@@ -22,15 +22,12 @@ import com.friendbook.social.core.TickCache;
 import com.friendbook.social.core.Format;
 import com.friendbook.social.core.Ui;
 import com.friendbook.social.models.Models;
-import com.friendbook.social.d1.documents.DocumentReference;
-import com.friendbook.social.d1.documents.FieldValue;
-import com.friendbook.social.d1.documents.SetOptions;
-
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -63,6 +60,7 @@ public class CommentsAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolde
     private final Activity activity;
     private final Host host;
     private final List<Row> rows = new ArrayList<>();
+    private int authorHydrationGeneration;
     private View headerView;
     private RecyclerView attachedList;
     private boolean showEmptyWhenNone = true;
@@ -89,10 +87,31 @@ public class CommentsAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolde
         this.showEmptyWhenNone = show;
     }
 
-    @Override public void onAttachedToRecyclerView(@NonNull RecyclerView list){super.onAttachedToRecyclerView(list);attachedList=list;}
+    @Override public void onAttachedToRecyclerView(@NonNull RecyclerView list){super.onAttachedToRecyclerView(list);attachedList=list;if(!rows.isEmpty())hydrateCommentAuthors();}
     @Override public void onDetachedFromRecyclerView(@NonNull RecyclerView list){if(attachedList==list)attachedList=null;super.onDetachedFromRecyclerView(list);}
 
+    /** Hydrate the loaded comment page in bounded groups, never one profile read per row. */
+    private void hydrateCommentAuthors(){
+        final String actor=Fb.uid();if(actor==null || rows.isEmpty())return;
+        final int generation=++authorHydrationGeneration;
+        LinkedHashSet<String> requested=new LinkedHashSet<>();
+        for(Row row:rows)if(row!=null && row.c!=null && row.c.authorId!=null && !row.c.authorId.isEmpty())requested.add(row.c.authorId);
+        if(requested.isEmpty())return;
+        com.friendbook.social.core.UserBatchLookup.load(new ArrayList<>(requested),users->{
+            if(generation!=authorHydrationGeneration || !java.util.Objects.equals(actor,Fb.uid())
+                    || activity.isFinishing() || activity.isDestroyed())return;
+            Set<String> hydrated=new HashSet<>();
+            for(Map.Entry<String,Models.User> entry:users.entrySet()){
+                Models.User user=entry.getValue();if(user==null)continue;
+                TickCache.put(entry.getKey(),user.tickLevel);hydrated.add(entry.getKey());
+            }
+            if(attachedList!=null && !hydrated.isEmpty())for(int i=0;i<rows.size();i++)
+                if(hydrated.contains(rows.get(i).c.authorId))notifyItemChanged(i+headerOffset());
+        });
+    }
+
     public void setAll(List<Models.Comment> all) {
+        authorHydrationGeneration++;
         final int oldCount=rows.size();
         String anchorId=null;int anchorTop=0;
         androidx.recyclerview.widget.LinearLayoutManager layout=attachedList!=null && attachedList.getLayoutManager() instanceof androidx.recyclerview.widget.LinearLayoutManager
@@ -170,6 +189,7 @@ public class CommentsAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolde
             }
         }
         notifyDataSetChanged();
+        hydrateCommentAuthors();
         // Older chronological pages may prepend; keep the reader on the same comment/pixel.
         if(layout!=null && anchorId!=null && rows.size()>oldCount){
             for(int i=0;i<rows.size();i++)if(anchorId.equals(rows.get(i).c.id)){layout.scrollToPositionWithOffset(i+headerOffset(),anchorTop);break;}
@@ -328,17 +348,6 @@ public class CommentsAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolde
                 : (c.authorName != null && !c.authorName.isEmpty() ? c.authorName : "friendbook User");
         String dispPhoto = (liveUser != null && liveUser.photoUrl != null && !liveUser.photoUrl.isEmpty())
                 ? liveUser.photoUrl : c.authorPhoto;
-        if (liveUser == null && c.authorId != null && !c.authorId.isEmpty()) {
-            Fb.db().collection("users").document(c.authorId).get()
-                    .addOnSuccessListener(doc -> {
-                        if (doc != null && doc.exists()) {
-                            com.friendbook.social.models.Models.User u = com.friendbook.social.models.Models.User.fromDoc(doc);
-                            com.friendbook.social.core.FastCache.putUser(u);
-                            notifyDataSetChanged();
-                        }
-                    });
-        }
-
         Ui.avatar(activity, h.av, dispPhoto);
         android.text.SpannableString authorLabel = new android.text.SpannableString((c.pinned ? "📌 " : "") + dispName
                 + (c.authorId != null && c.authorId.equals(postAuthorId) ? "  ◆ Creator" : ""));
@@ -346,7 +355,7 @@ public class CommentsAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolde
             authorLabel.setSpan(new android.text.style.ForegroundColorSpan(0xFF1A73E8),0,authorLabel.length(),android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         }
         h.author.setText(authorLabel);
-        TickCache.attach(h.tick, c.authorId);
+        TickCache.attachCached(h.tick, c.authorId);
 
         boolean hasText = c.content != null && !c.content.isEmpty();
         h.text.setVisibility(hasText ? View.VISIBLE : View.GONE);
@@ -417,6 +426,7 @@ public class CommentsAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolde
         h.author.setOnClickListener(v -> host.openProfile(c.authorId));
 
         h.like.setOnClickListener(v -> {
+            if(!com.friendbook.social.core.InteractionCooldown.disableBriefly(v))return;
             Ui.haptic(v);
             toggleCommentReaction(c, myReact != null ? null : "like");
         });
@@ -452,11 +462,12 @@ public class CommentsAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolde
             m.setOnMenuItemClickListener(it -> {
                 if (it.getItemId() == 6) {
                     boolean nextPin = !c.pinned;
-                    c.pinned = nextPin;
-                    pinnedCommentId = nextPin ? c.id : "";
+                    if(!com.friendbook.social.core.D1Client.enabled(counterCollection)){
+                        c.pinned = nextPin;pinnedCommentId = nextPin ? c.id : "";
+                    }
                     CommentsEngine.pinComment(counterCollection, counterId, c.id, nextPin);
                     notifyDataSetChanged();
-                    Ui.toast(activity, nextPin ? "Comment pinned to top 📌" : "Comment unpinned");
+                    if(!com.friendbook.social.core.D1Client.enabled(counterCollection))Ui.toast(activity, nextPin ? "Comment pinned to top 📌" : "Comment unpinned");
                 } else if (it.getItemId() == 3) {
                     Ui.copy(activity, c.content);
                 } else if (it.getItemId() == 7) {
@@ -489,6 +500,10 @@ public class CommentsAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolde
         if (me == null || me.isEmpty() || c == null || c.id == null) return;
         if (c.reactions == null) c.reactions = new HashMap<>();
         if (c.likedBy == null) c.likedBy = new ArrayList<>();
+        if(!com.friendbook.social.core.InteractionCooldown.acquire(me,"comment-ui:"+counterCollection+":"+counterId+":"+c.id))return;
+        final Map<String,String> previousReactions=new HashMap<>(c.reactions);
+        final List<String> previousLikedBy=new ArrayList<>(c.likedBy);
+        final int previousLikes=c.likes;
         String prev = c.reactions.get(me);
 
         Map<String, String> nextMap = new HashMap<>(c.reactions);
@@ -505,11 +520,21 @@ public class CommentsAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolde
         }
         c.reactions = nextMap;
         c.likedBy = nextLikedBy;
-        c.likes = nextMap.size();
+        c.likes = reactionTotalAfter(previousLikes,previousReactions.size(),prev,nextType);
         notifyDataSetChanged(); // Instant 0ms UI update!
 
         String cid = counterId != null ? counterId : c.postId;
-        CommentsEngine.updateCommentReaction(counterCollection, cid, c, me, nextType);
+        CommentsEngine.updateCommentReaction(counterCollection, cid, c, me, nextType,()->{
+            c.reactions=previousReactions;c.likedBy=previousLikedBy;c.likes=previousLikes;
+            if(!activity.isFinishing() && !activity.isDestroyed())notifyDataSetChanged();
+        });
+    }
+
+    // D1 returns the viewer's reaction, not every reactor identity. Preserve the server aggregate.
+    static int reactionTotalAfter(int total,int known,String previous,String next){
+        long base=Math.max(total,known);
+        long delta=previous==null && next!=null?1:previous!=null && next==null?-1:0;
+        return (int)Math.min(Integer.MAX_VALUE,Math.max(0L,base+delta));
     }
 
     private void editDialog(Models.Comment c) {
@@ -525,12 +550,15 @@ public class CommentsAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolde
                 .setPositiveButton("Save", (d, w) -> {
                     String nv = e.getText().toString().trim();
                     if (nv.isEmpty()) return;
+                    List<Map<String,Object>> previousMentions=c.mentions;
                     c.mentions = com.friendbook.social.core.Mentions.capture(e);
-                    c.content = nv;
-                    c.edited = true;
+                    if(!com.friendbook.social.core.D1Client.enabled(counterCollection)){
+                        c.content = nv;c.edited = true;
+                    }
                     notifyDataSetChanged();
                     String cid = counterId != null ? counterId : c.postId;
                     CommentsEngine.editComment(counterCollection, cid, c, nv);
+                    if(com.friendbook.social.core.D1Client.enabled(counterCollection))c.mentions=previousMentions;
                 })
                 .setNegativeButton("Cancel", null)
                 .show();
@@ -539,7 +567,7 @@ public class CommentsAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolde
     private void delete(Models.Comment c) {
         Ui.confirm(activity, "Delete comment?", "This cannot be undone.", "Delete", () -> {
             String cid = counterId != null ? counterId : c.postId;
-            rows.removeIf(rw -> rw.c != null && c.id != null && c.id.equals(rw.c.id));
+            if(!com.friendbook.social.core.D1Client.enabled(counterCollection))rows.removeIf(rw -> rw.c != null && c.id != null && c.id.equals(rw.c.id));
             notifyDataSetChanged();
             CommentsEngine.deleteComment(counterCollection, cid, c);
         });

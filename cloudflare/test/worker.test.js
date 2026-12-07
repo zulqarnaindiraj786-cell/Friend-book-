@@ -36,6 +36,20 @@ test('health reports the R2 snapshot fallback when Workers KV is not bound', asy
   assert.deepEqual(await response.json(),
     { ok: true, d1InteractionsEnabled: false, views: { ae: true, kv: false, r2Snapshot: true, aeReadToken: true } });
 });
+test('quota hard stop refuses all API/D1 consumers before auth or storage while leaving read-free config available', async () => {
+  let d1=0,verify=0;
+  const app=createWorker(async()=>{verify++;return 'user';});
+  const env={D1_QUOTA_HARD_STOP:'true',FIREBASE_PROJECT_ID:'friendbook-test',ADS_ENABLED_V3:'true',ANDROID_MIN_VERSION_CODE:'1',DB:{prepare(){d1++;throw Error('D1 must stay untouched');}}};
+  for(const [path,method] of [['/v1/me','GET'],['/v1/firestore/query','POST'],['/v1/engagement/posts/p1/comments','GET'],['/functions/v1/send-fcm-notification','POST']]){
+    const response=await call(path,env,{Authorization:'Bearer test'},method,app);
+    assert.equal(response.status,503,path);
+  }
+  assert.equal(verify,0);assert.equal(d1,0);
+  assert.equal((await call('/v1/android-config',env)).status,200);
+  const health=await call('/health',env);assert.equal(health.status,200);
+  assert.deepEqual(await health.json(),{ok:true,d1InteractionsEnabled:false,quotaHardStop:true,views:{ae:false,kv:false,r2Snapshot:false,aeReadToken:false}});
+  assert.equal(d1,0);
+});
 test('unknown and write routes are closed', async () => {
   assert.equal((await call('/v1/users')).status, 404);
   assert.equal((await call('/health', {}, {}, 'POST')).status, 405);
@@ -76,28 +90,25 @@ test('real RSA verification rejects wrong project, issuer, expiry, signature and
   const other = await generateKeyPair('RS256');
   await assert.rejects(verifyFirebaseToken(await sign({}, other.privateKey), claims.aud, keys));
 });
-test('realtime presence routes require verified Firebase identity and return fresh online state', async () => {
-  const now = Date.now();
-  const app = createWorker(async () => 'verified-user');
-  const env = { FIREBASE_PROJECT_ID: 'friendbook-17551', REALTIME_WS_ENABLED: 'true', DB: { prepare(sql) {
-    return { bind(id) { return { first: async () => {
-      if (sql.includes('friendbook_cf_presence')) return {online:1,visible:1,last_seen:now-5000};
-      if (sql.includes('friendbook_cf_trusted_friendships')) return {friend_path:'friends/verified'};
-      if (sql.includes('document_json')) return {document_json:JSON.stringify(id.startsWith('chats/') ? {participants:['verified-user','peer-1']} : {displayName:'User'})};
-      return null;
-    } }; } };
-  } } };
-  assert.equal((await call('/v1/presence/me', env)).status, 401);
-  const me = await call('/v1/presence/me', env, { Authorization: 'Bearer test' }, 'GET', app);
-  assert.equal(me.status, 200);
-  const body = await me.json();
-  assert.equal(body.uid, 'verified-user');
-  assert.equal(body.online, true);
-  const contact = await call('/v1/presence/contact/peer-1', env, { Authorization: 'Bearer test' }, 'GET', app);
-  assert.equal(contact.status, 200);
-  assert.equal((await contact.json()).uid, 'peer-1');
-  assert.equal((await call('/v1/presence/typing/room', env, { Authorization: 'Bearer test' }, 'GET', app)).status, 200);
-  const outsider = createWorker(async () => 'outsider');
-  assert.equal((await call('/v1/presence/typing/room', env, { Authorization: 'Bearer test' }, 'GET', outsider)).status, 403);
-  assert.equal((await call('/v1/presence/socket', env, { Authorization: 'Bearer test' }, 'GET', app)).status, 426);
+test('retired presence routes and profile heartbeat avoid D1', async () => {
+  let reads=0;
+  const app=createWorker(async () => 'verified-user');
+  const env={FIREBASE_PROJECT_ID:'friendbook-17551', DB:{prepare(){reads++; throw Error('unexpected D1');}}};
+  for (const route of ['/v1/presence/me','/v1/presence/contact/peer','/v1/presence/typing/room','/v1/presence/socket'])
+    assert.equal((await call(route,env,{Authorization:'Bearer test'},'GET',app)).status,404);
+  const heartbeat={fields:{isOnline:true,isActive:true,showActiveStatus:true,lastSeenMs:Date.now(),lastSeen:{__fieldValue:'serverTimestamp'}}};
+  const response=await app.fetch(new Request('https://example.invalid/v1/firestore/document?path=users/verified-user',{
+    method:'PATCH',headers:{Authorization:'Bearer test','content-type':'application/json'},body:JSON.stringify(heartbeat)}),env);
+  assert.equal(response.status,200);
+  assert.deepEqual(await response.json(),{ok:true,retired:true});
+  assert.equal(reads,0,'old status heartbeat must not read account/profile rows');
+});
+
+test('Android public config keeps only its public boolean and rejects missing settings', async () => {
+  const response=await call('/v1/android-config',{ADS_ENABLED_V3:'false',ANDROID_MIN_VERSION_CODE:'42',OTHER_SETTING:'not public'});
+  assert.equal(response.status,200);
+  assert.deepEqual(await response.json(),{ads_enabled_v3:false,min_version_code:42});
+  assert.equal((await call('/v1/android-config',{ADS_ENABLED_V3:'true',ANDROID_MIN_VERSION_CODE:'0'})).status,503);
+  assert.equal((await call('/v1/android-config')).status,503);
+  assert.equal((await call('/v1/android-config',{}, {},'POST')).status,405);
 });

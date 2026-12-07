@@ -1,4 +1,4 @@
-# Google Play Console DEX Code Optimization & Split Debug Info (R8 Full Mode >75% Obfuscation)
+# R8 release shrinking and obfuscation; Play computes its own dashboard metric.
 -optimizationpasses 5
 -overloadaggressively
 -repackageclasses 'o'
@@ -19,3 +19,18 @@
 -dontwarn com.google.android.ump.**
 -dontwarn okhttp3.**
 -dontwarn okio.**
+
+# Meta Audience Network carries compile-time Infer nullability metadata.
+
+# AdMob waterfall loads adapter entry points by their server-supplied class names.
+
+# WorkManager stores these app Worker class names and reconstructs them by reflection.
+-keep class com.friendbook.social.push.PushFanoutWorker { public <init>(android.content.Context, androidx.work.WorkerParameters); }
+-keep class com.friendbook.social.push.PushDeliveryWorker { public <init>(android.content.Context, androidx.work.WorkerParameters); }
+-keep class com.friendbook.social.admin.OfficialBroadcastWorker { public <init>(android.content.Context, androidx.work.WorkerParameters); }
+
+# AdMob, WorkManager and OkHttp ship consumer R8 rules. Cloudflare/D1 are called directly;
+# this app has no Retrofit, Room, Gson, Moshi or kotlinx-serialization reflective models.
+
+# User-opt-in diagnostic report uses screen class names only, never Activity data.
+-keepnames class * extends android.app.Activity

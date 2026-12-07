@@ -56,6 +56,7 @@ public class FullscreenMediaActivity extends Activity {
     private TextView likeEmojiTv;
     private TextView likeLabelTv;
     private TextView commentBtn;
+    private VideoView activeVideoView;
 
     private final FastCache.ReactionObserver reactionObserver = (pid, mine, total) -> {
         if (pid != null && pid.equals(postId)) {
@@ -68,7 +69,7 @@ public class FullscreenMediaActivity extends Activity {
     protected void onCreate(Bundle b) {
         super.onCreate(b);
         String type = getIntent().getStringExtra("type");
-        final String url = getIntent().getStringExtra("url");
+        final String url = com.friendbook.social.core.R2VideoClient.fullPlaybackUrl(getIntent().getStringExtra("url"));
         final String title = getIntent().getStringExtra("title");
         this.postId = getIntent().getStringExtra("post_id");
         final boolean guarded = getIntent().getBooleanExtra("guarded", false);
@@ -86,11 +87,20 @@ public class FullscreenMediaActivity extends Activity {
 
         if ("video".equals(type) && url != null) {
             VideoView vv = new VideoView(this);
+            activeVideoView = vv;
             root.addView(vv, new FrameLayout.LayoutParams(-1, -1, Gravity.CENTER));
             MediaController mc = new MediaController(this);
             mc.setAnchorView(vv);
             vv.setMediaController(mc);
-            vv.setVideoURI(Uri.parse(url));
+            String stream = com.friendbook.social.reels.ReelVideoCache.optimizeStreamUrl(this, url);
+            vv.setOnErrorListener((mp, what, extra) -> {
+                if (stream.equals(url)) return false;
+                vv.setOnErrorListener(null);
+                vv.setVideoURI(Uri.parse(url));
+                vv.start();
+                return true;
+            });
+            vv.setVideoURI(com.friendbook.social.core.MediaDiskCache.uriForPlayback(this, stream)); // STEP 6: play from disk cache
             vv.setOnPreparedListener(mp -> { mp.setLooping(true); vv.start(); });
         } else {
             final ImageView iv = new ImageView(this);
@@ -318,6 +328,23 @@ public class FullscreenMediaActivity extends Activity {
                 renderPostReactionBar();
             });
         }
+    }
+
+    @Override
+    protected void onPause() {
+        if (activeVideoView != null) {
+            try { if (activeVideoView.isPlaying()) activeVideoView.pause(); } catch (RuntimeException ignored) { }
+        }
+        super.onPause();
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (activeVideoView != null) {
+            try { activeVideoView.stopPlayback(); } catch (RuntimeException ignored) { }
+            activeVideoView = null;
+        }
+        super.onDestroy();
     }
 
     @Override

@@ -483,14 +483,10 @@ public class Prefs {
         p(c).edit().putString("pendingRef", code == null ? "" : code).apply();
     }
 
-    // ---- ⚡ friendbook 2G Turbo Engine & Text-Only Basic Mode ----
+    // ---- ⚡ friendbook 2G Turbo Engine ----
     /** Turbo 2G Engine ON by default: WebP CDN compression, 0ms optimistic UI, cache-first reads, compressed uploads. */
     public static boolean turbo2g(Context c) { return p(c).getBoolean("turbo2g", true); }
     public static void setTurbo2g(Context c, boolean v) { p(c).edit().putBoolean("turbo2g", v).apply(); }
-
-    /** friendbook "Basic / Text-Only 2G Mode": 0 KB auto photo downloads — tap "See Photo" per post. */
-    public static boolean textOnlyMode(Context c) { return p(c).getBoolean("textOnly2g", false); }
-    public static void setTextOnlyMode(Context c, boolean v) { p(c).edit().putBoolean("textOnly2g", v).apply(); }
 
     /** Zero-lag instant screen transitions (disables 300ms heavy window slide animations, like native friendbook). */
     public static boolean instantTransitions(Context c) { return p(c).getBoolean("instantTrans", true); }
