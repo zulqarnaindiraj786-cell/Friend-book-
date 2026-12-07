@@ -82,6 +82,8 @@ jobs:
             echo '::notice::launch-smoke verify-foreground'
             APP_PID="$(adb shell pidof com.friendbook.social 2>&1 || true)"
             echo "::notice::launch-smoke pid=$APP_PID"
+            EXIT_INFO="$(adb shell dumpsys activity exit-info com.friendbook.social 2>&1 | tail -25 | tr '\n' ' ')"
+            echo "::notice::launch-smoke exit-info=$EXIT_INFO"
             echo '::notice::launch-smoke dump-login-ui'
             adb shell uiautomator dump /sdcard/friendbook-window.xml || true
             adb pull /sdcard/friendbook-window.xml friendbook-window.xml || true
