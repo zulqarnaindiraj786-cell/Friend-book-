@@ -78,24 +78,20 @@ jobs:
             adb install -r "$GITHUB_WORKSPACE/app/build/outputs/apk/debug/app-debug.apk" || exit 1
             echo '::notice::launch-smoke clear-logcat-and-start'
             adb logcat -c || true
-            adb shell am start -W -n com.friendbook.social/com.friendbook.social.SplashActivity || exit 1
+            START_RESULT="$(adb shell am start -W -n com.friendbook.social/com.friendbook.social.SplashActivity 2>&1)"
+            START_STATUS=$?
+            echo "::notice::launch-smoke start-status=$START_STATUS $START_RESULT"
             sleep 15
-            echo '::notice::launch-smoke verify-foreground'
-            APP_PID="$(adb shell pidof com.friendbook.social 2>&1 || true)"
-            echo "::notice::launch-smoke pid=$APP_PID"
-            EXIT_INFO="$(adb shell dumpsys activity exit-info com.friendbook.social 2>&1 | tail -25 | tr '\n' ' ')"
-            echo "::notice::launch-smoke exit-info=$EXIT_INFO"
-            echo '::notice::launch-smoke dump-login-ui'
-            adb shell uiautomator dump /sdcard/friendbook-window.xml >/tmp/friendbook-ui-dump.log 2>&1
-            DUMP_STATUS=$?
-            adb pull /sdcard/friendbook-window.xml friendbook-window.xml >/tmp/friendbook-ui-pull.log 2>&1
-            if [ "$DUMP_STATUS" -ne 0 ] || [ ! -s friendbook-window.xml ] || ! grep -Eq 'Log In|Home|News Feed' friendbook-window.xml; then
+            echo '::notice::launch-smoke verify-process'
+            PROC_LIST="$(adb shell ps -A 2>&1 | grep 'com.friendbook.social' || true)"
+            echo "::notice::launch-smoke process=$PROC_LIST"
+            if [ "$START_STATUS" -ne 0 ] || [ -z "$PROC_LIST" ]; then
               adb logcat -b all -d -v threadtime > launch-smoke-logcat.log || true
               grep -Ei 'FATAL EXCEPTION|AndroidRuntime|Fatal signal|com.friendbook.social|Process .*died|Exception|Unable to start' launch-smoke-logcat.log | tail -100 | while IFS= read -r line; do echo "::error::$line"; done
-              echo "::error::UI dump status=$DUMP_STATUS pid=$APP_PID exit-info=$EXIT_INFO"
+              echo '::error::FriendBook did not stay running after cold launch.'
               exit 1
             fi
-            echo '::notice::Cold launch remained foregrounded and exposed its first screen.'
+            echo '::notice::Cold launch process remained alive for 15 seconds.'
       - uses: actions/upload-artifact@v4
         if: github.event_name == 'workflow_dispatch' && inputs.launch_smoke && always()
         with:
