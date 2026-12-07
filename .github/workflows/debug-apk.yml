@@ -78,7 +78,8 @@ jobs:
             adb install -r "$GITHUB_WORKSPACE/app/build/outputs/apk/debug/app-debug.apk" || exit 1
             echo '::notice::launch-smoke clear-logcat-and-start'
             adb logcat -c || true
-            adb shell am start -W -n com.friendbook.social/com.friendbook.social.SplashActivity
+            adb shell am start -W -n com.friendbook.social/com.friendbook.social.SplashActivity > launch-smoke-start.log 2>&1 || true
+            while IFS= read -r line; do echo "::notice::launch-start $line"; done < launch-smoke-start.log
             sleep 15
             adb shell ps -A > launch-smoke-process.log || true
             if grep -q 'com.friendbook.social' launch-smoke-process.log; then
