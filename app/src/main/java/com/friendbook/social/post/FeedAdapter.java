@@ -437,6 +437,10 @@ public class FeedAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
                 : com.friendbook.social.core.AdsConfig.FEED_NATIVE_ID;
         boolean nextEnabled = enabled && !cleanId.isEmpty()
                 && com.friendbook.social.core.ConsentManager.canRequestAds(activity);
+        // A pool request may have been skipped during cold start (consent/SDK/
+        // foreground not ready). Re-arm it on every visible Home activation,
+        // even when the remote settings values themselves did not change.
+        if (nextEnabled) com.friendbook.social.core.AdsConfig.ensureFeedPoolReplenished(activity);
         if (cleanId.equals(nativeAdUnitId) && nextEnabled == adsEnabled) {
             notifyAdSlotsOnly();
             return;
@@ -444,7 +448,6 @@ public class FeedAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
         List<Long> before=rowIds();
         nativeAdUnitId = cleanId;
         adsEnabled = nextEnabled;
-        if (nextEnabled) com.friendbook.social.core.AdsConfig.ensureFeedPoolReplenished(activity);
         dispatchRowDiff(before,true);
     }
 
@@ -2268,6 +2271,8 @@ public class FeedAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
         int boundSlotOrdinal = -1;
         boolean adRequestInFlight = false;
         boolean inDetailScreen = false;
+        androidx.recyclerview.widget.RecyclerView pendingRevealList;
+        androidx.recyclerview.widget.RecyclerView.OnScrollListener pendingRevealListener;
 
         AdVH(ViewGroup parent) {
             super(android.view.LayoutInflater.from(parent.getContext())
@@ -2741,6 +2746,57 @@ public class FeedAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
             }
         }
 
+        private void clearPendingReveal() {
+            if (pendingRevealList != null && pendingRevealListener != null)
+                pendingRevealList.removeOnScrollListener(pendingRevealListener);
+            pendingRevealList = null;
+            pendingRevealListener = null;
+        }
+
+        /** A late ad must not stay hidden forever just because it arrived mid-scroll. */
+        private void revealAfterSafeScroll(final androidx.recyclerview.widget.RecyclerView list, final int sequence) {
+            clearPendingReveal();
+            pendingRevealList = list;
+            final androidx.recyclerview.widget.RecyclerView.OnScrollListener listener =
+                    new androidx.recyclerview.widget.RecyclerView.OnScrollListener() {
+                private void tryReveal() {
+                    if (sequence != requestSeq || list != itemView.getParent()) {
+                        clearPendingReveal();
+                        return;
+                    }
+                    if (list.getScrollState() != androidx.recyclerview.widget.RecyclerView.SCROLL_STATE_IDLE
+                            || !(list.getLayoutManager() instanceof androidx.recyclerview.widget.LinearLayoutManager)) return;
+                    int position = getBindingAdapterPosition();
+                    if (position == androidx.recyclerview.widget.RecyclerView.NO_POSITION) {
+                        clearPendingReveal();
+                        return;
+                    }
+                    int first = ((androidx.recyclerview.widget.LinearLayoutManager) list.getLayoutManager())
+                            .findFirstVisibleItemPosition();
+                    // Only expand below the current reading anchor; if this slot is
+                    // currently the anchor, wait for the next safe idle position.
+                    if (position <= first) return;
+                    clearPendingReveal();
+                    list.post(() -> {
+                        if (sequence == requestSeq && getBindingAdapterPosition() == position)
+                            FeedAdapter.this.notifyItemChanged(position);
+                    });
+                }
+                @Override public void onScrollStateChanged(androidx.recyclerview.widget.RecyclerView rv, int state) {
+                    if (state == androidx.recyclerview.widget.RecyclerView.SCROLL_STATE_IDLE) tryReveal();
+                }
+                @Override public void onScrolled(androidx.recyclerview.widget.RecyclerView rv, int dx, int dy) {
+                    if (rv.getScrollState() == androidx.recyclerview.widget.RecyclerView.SCROLL_STATE_IDLE) tryReveal();
+                }
+            };
+            pendingRevealListener = listener;
+            list.addOnScrollListener(listener);
+            list.post(() -> {
+                if (list.getScrollState() == androidx.recyclerview.widget.RecyclerView.SCROLL_STATE_IDLE)
+                    listener.onScrollStateChanged(list, androidx.recyclerview.widget.RecyclerView.SCROLL_STATE_IDLE);
+            });
+        }
+
         void loadFreshFeedNativeAd(final String rawUnitId, final int slotOrdinal) {
             loadFreshFeedNativeAd(rawUnitId, slotOrdinal, false);
         }
@@ -2756,6 +2812,7 @@ public class FeedAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
             if (!com.friendbook.social.core.AdsConfig.nativeAdsEnabled()
                     || !com.friendbook.social.core.ConsentManager.canRequestAds(ctx)) {
                 ++requestSeq;
+                clearPendingReveal();
                 destroyCurrentAd();
                 collapse();
                 return;
@@ -2771,6 +2828,7 @@ public class FeedAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
             }
 
             final int mySeq = ++requestSeq;
+            clearPendingReveal();
             destroyCurrentAd();
             this.boundSlotOrdinal = slotOrdinal;
             this.adRequestInFlight = false;
@@ -2800,14 +2858,16 @@ public class FeedAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
                         || !com.friendbook.social.core.ConsentManager.canRequestAds(ctx)) {
                     return;
                 }
-                // Do not grow an already-bound zero-height slot during a gesture or
-                // above the reading anchor. The ad remains assigned for the next bind.
+                // Do not grow a zero-height slot during a gesture or above the
+                // reading anchor. Queue a one-shot safe rebind instead of silently
+                // losing the callback (the old slot could remain blank forever).
                 if (!(itemView.getParent() instanceof RecyclerView)) return;
                 RecyclerView list=(RecyclerView)itemView.getParent();
-                if (list.getScrollState()!=RecyclerView.SCROLL_STATE_IDLE) return;
-                if (list.getLayoutManager() instanceof androidx.recyclerview.widget.LinearLayoutManager) {
-                    int first=((androidx.recyclerview.widget.LinearLayoutManager)list.getLayoutManager()).findFirstVisibleItemPosition();
-                    if (getBindingAdapterPosition()<=first) return;
+                if (list.getScrollState()!=RecyclerView.SCROLL_STATE_IDLE
+                        || !(list.getLayoutManager() instanceof androidx.recyclerview.widget.LinearLayoutManager)
+                        || getBindingAdapterPosition()<=((androidx.recyclerview.widget.LinearLayoutManager)list.getLayoutManager()).findFirstVisibleItemPosition()) {
+                    revealAfterSafeScroll(list,mySeq);
+                    return;
                 }
                 currentNativeAd = readyAd;
                 expand(ctx);
@@ -2889,6 +2949,7 @@ public class FeedAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
 
         void onRecycled() {
             requestSeq++;
+            clearPendingReveal();
             adRequestInFlight = false;
             if (!inDetailScreen && boundSlotOrdinal >= 0) {
                 com.friendbook.social.core.AdsConfig.disposeShownSlotAd(

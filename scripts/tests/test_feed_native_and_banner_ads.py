@@ -22,6 +22,14 @@ class FeedNativeAndBannerAdsTest(unittest.TestCase):
         self.assertIn('if (feedBanners != null && attachedBannerPosts.contains(holder)) showFeedBanner(holder);', source)
         self.assertIn('feedBanners.show(holder.feedBanner, holder.bannerPostId, anchor);', source)
 
+    def test_delayed_native_ad_is_rebound_after_safe_scroll_idle(self):
+        source = JAVA.read_text()
+        self.assertIn('revealAfterSafeScroll(list,mySeq);', source)
+        self.assertIn('FeedAdapter.this.notifyItemChanged(position);', source)
+        self.assertIn('AdsConfig.ensureFeedPoolReplenished(activity);', source)
+        config = source.split('private void applyAdsConfig', 1)[1].split('public void notifyAdSlotsOnly', 1)[0]
+        self.assertLess(config.index('ensureFeedPoolReplenished(activity)'), config.index('notifyAdSlotsOnly();'))
+
 
 if __name__ == '__main__':
     unittest.main()
