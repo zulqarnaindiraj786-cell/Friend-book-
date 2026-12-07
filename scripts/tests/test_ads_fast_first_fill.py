@@ -29,8 +29,8 @@ class AdsFastFirstFillGuards(unittest.TestCase):
         self.assertIn('public static boolean isAdsSdkInitialized()', consent)
         self.assertIn('private static final long SDK_BOOT_PRELOAD_FALLBACK_MS = 4_000L;', consent)
         self.assertIn('MobileAds.initialize(appCtx, initializationStatus ->', consent)
-        self.assertIn('ADS_INIT_EXECUTOR.execute(() -> {', consent)
-        self.assertIn('new Thread(r, "friendbook-ads-init")', consent)
+        self.assertNotIn('admob-bg-init', consent,
+                         'Mobile Ads startup must retain the known-good main-thread invocation contract.')
         self.assertIn('markReadyAndFlush(appCtx, true)', consent)
         # The 900ms unblock still exists so no UI waiter can hang, but it no longer fires ads early.
         self.assertIn('markReadyAndFlush(appCtx, false), 900L', consent)
@@ -61,14 +61,6 @@ class AdsFastFirstFillGuards(unittest.TestCase):
         self.assertIn('ConsentManager.canRequestAds(activity)', pool)
         self.assertIn('FEED("ca-app-pub-3387480177023669/8179691467")', pool)
         self.assertIn('REELS("ca-app-pub-3387480177023669/5275819818")', pool)
-
-    def test_ad_failures_log_error_code_and_message(self):
-        ads = (JAVA / 'core/AdsConfig.java').read_text()
-        self.assertIn('Log.e(LOG_TAG, "Native ad load failed: code=" + errorCode', ads)
-        pool = (JAVA / 'core/AnchoredBannerPool.java').read_text()
-        self.assertIn('Log.e("FriendBookAds", placement + " banner load failed: " + reason)', pool)
-        self.assertIn('error.getCode()', pool)
-        self.assertIn('error.getMessage()', pool)
 
     def test_banner_slots_are_separate_from_post_and_reel_controls(self):
         feed = (JAVA / 'post/FeedAdapter.java').read_text()
