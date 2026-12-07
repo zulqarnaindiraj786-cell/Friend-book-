@@ -68,7 +68,6 @@ public class App extends Application implements SensorEventListener {
         com.friendbook.social.core.FastCache.init(this);
         Fb.init(this);
         com.friendbook.social.push.PushManager.init(this);
-        com.friendbook.social.core.ConsentManager.ensureInitialized(this);
         installCrashReporter();
         // A push or background worker can create the Application without an
         // Activity. Do not start profile listeners here;
