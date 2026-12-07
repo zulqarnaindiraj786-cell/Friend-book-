@@ -174,6 +174,10 @@ public final class AnchoredBannerPool {
     }
 
     private void pump() {
+        if (android.os.Looper.myLooper() != main.getLooper()) {
+            main.post(this::pump);
+            return;
+        }
         if (!active || activity.isFinishing() || activity.isDestroyed()) return;
         if (!AdsConfig.nativeAdsEnabled() || !ConsentManager.canRequestAds(activity)
                 || !ConsentManager.isAdsSdkInitialized()) {
@@ -228,11 +232,26 @@ public final class AnchoredBannerPool {
             diagnostic.status = "Not enough width for a 320 × 50 banner";
             return;
         }
-        int missing = PRELOAD - ready.size() - loading.size();
-        // Once the server returns no-fill, retry one request per cooldown, not
-        // a new burst of three. Resume filling all three on successful fill.
-        if (recovering) missing = Math.min(missing, Math.max(0, 1 - loading.size()));
-        for (int i = 0; i < missing; i++) load();
+        // Create AdViews only while a visible slot actually needs a creative. Keep
+        // at most one AdView construction/load in flight; subsequent slots are
+        // serviced after the prior callback returns through pump().
+        boolean visibleDemand = false;
+        for (Map.Entry<FrameLayout, Slot> entry : slots.entrySet()) {
+            Slot slot = entry.getValue();
+            View demandView = slot.anchor != null ? slot.anchor
+                    : (entry.getKey().getParent() instanceof View ? (View) entry.getKey().getParent() : null);
+            if (demandView == null || !demandView.getGlobalVisibleRect(new android.graphics.Rect())) continue;
+            if (slot.banner == null || !slot.key.equals(slot.displayedKey)) {
+                visibleDemand = true;
+                break;
+            }
+        }
+        if (!visibleDemand || !ready.isEmpty() || !loading.isEmpty()) return;
+        if (recovering && android.os.SystemClock.elapsedRealtime() < retryAfter) {
+            schedule(retryAfter - android.os.SystemClock.elapsedRealtime());
+            return;
+        }
+        load();
     }
 
     private boolean finishPending(AdView ad) {

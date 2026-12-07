@@ -197,7 +197,7 @@ public class AdsConfig {
                 .putInt(KEY_LAST_ERROR, errorCode)
                 .putString(KEY_LAST_ERROR_MSG, msg)
                 .apply();
-        Log.w(LOG_TAG, "Native ad load failed: code=" + errorCode + (msg.isEmpty() ? "" : " (" + msg + ")"));
+        Log.e(LOG_TAG, "Native ad load failed: code=" + errorCode + (msg.isEmpty() ? "" : " (" + msg + ")"));
     }
 
     /** Current pool fill, for the Admin fill-check screen (never a fake ad, just the truth). */
@@ -1264,6 +1264,9 @@ public class AdsConfig {
             // Let the configured ad units and mediation decide eligibility without rotating keywords.
             adLoader.loadAd(new com.google.android.gms.ads.AdRequest.Builder().build());
         } catch (Throwable t) {
+            Log.e(LOG_TAG, (isFeedPool ? "Feed" : "Reels") + " native ad request could not start", t);
+            onNativeAdFailed(appCtx, -1, (isFeedPool ? "Feed: " : "Reels: ")
+                    + t.getClass().getSimpleName() + ": " + String.valueOf(t.getMessage()));
             synchronized (AdsConfig.class) {
                 if (isFeedPool) {
                     feedInFlight = Math.max(0, feedInFlight - 1);

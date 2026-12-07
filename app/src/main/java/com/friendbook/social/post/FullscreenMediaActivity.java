@@ -56,6 +56,7 @@ public class FullscreenMediaActivity extends Activity {
     private TextView likeEmojiTv;
     private TextView likeLabelTv;
     private TextView commentBtn;
+    private VideoView activeVideoView;
 
     private final FastCache.ReactionObserver reactionObserver = (pid, mine, total) -> {
         if (pid != null && pid.equals(postId)) {
@@ -86,6 +87,7 @@ public class FullscreenMediaActivity extends Activity {
 
         if ("video".equals(type) && url != null) {
             VideoView vv = new VideoView(this);
+            activeVideoView = vv;
             root.addView(vv, new FrameLayout.LayoutParams(-1, -1, Gravity.CENTER));
             MediaController mc = new MediaController(this);
             mc.setAnchorView(vv);
@@ -326,6 +328,23 @@ public class FullscreenMediaActivity extends Activity {
                 renderPostReactionBar();
             });
         }
+    }
+
+    @Override
+    protected void onPause() {
+        if (activeVideoView != null) {
+            try { if (activeVideoView.isPlaying()) activeVideoView.pause(); } catch (RuntimeException ignored) { }
+        }
+        super.onPause();
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (activeVideoView != null) {
+            try { activeVideoView.stopPlayback(); } catch (RuntimeException ignored) { }
+            activeVideoView = null;
+        }
+        super.onDestroy();
     }
 
     @Override

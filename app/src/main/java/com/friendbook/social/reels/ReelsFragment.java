@@ -797,6 +797,8 @@ public class ReelsFragment extends Fragment {
     }
 
     @Override public void onDestroyView() {
+        retireVideoLoad();
+        if (adapter != null && pager != null) adapter.releaseAll(pager);
         if (reelBanners != null) reelBanners.setActive(false);
         reelBanners = null;
         reelBannerSlot = null;
@@ -958,7 +960,17 @@ public class ReelsFragment extends Fragment {
             RecyclerView rv = (RecyclerView) pager.getChildAt(0);
             for (int i = 0; i < rv.getChildCount(); i++) {
                 RecyclerView.ViewHolder h = rv.getChildViewHolder(rv.getChildAt(i));
-                if (h instanceof VH) ((VH) h).pause();
+                if (h instanceof VH) ((VH) h).releasePlayer();
+            }
+        }
+
+        void releaseAll(ViewPager2 pager) {
+            playingPos = -1;
+            if (pager == null || !(pager.getChildAt(0) instanceof RecyclerView)) return;
+            RecyclerView rv = (RecyclerView) pager.getChildAt(0);
+            for (int i = 0; i < rv.getChildCount(); i++) {
+                RecyclerView.ViewHolder holder = rv.getChildViewHolder(rv.getChildAt(i));
+                if (holder instanceof VH) ((VH) holder).releasePlayer();
             }
         }
 
@@ -972,7 +984,7 @@ public class ReelsFragment extends Fragment {
             for (int i=0;i<rv.getChildCount();i++) {
                 RecyclerView.ViewHolder holder=rv.getChildViewHolder(rv.getChildAt(i));
                 if(holder.getBindingAdapterPosition()==pos) { selected=holder; continue; }
-                if(holder instanceof VH) ((VH)holder).pause();
+                if(holder instanceof VH) ((VH)holder).releasePlayer();
             }
             if(selected instanceof VH) {
                 ((VH)selected).refreshEngagement();
@@ -1059,7 +1071,7 @@ public class ReelsFragment extends Fragment {
                             int advanced=pos-qualityLastPosition;
                             if(qualityLastPosition>=0 && advanced>0 && advanced<=400) watchedPlaybackMs+=advanced;
                             qualityLastPosition=pos;
-                            if(watchedPlaybackMs>=2000 && !upgradeAttempted) tryQualityUpgrade();
+                            // Avoid a parallel 720p decoder; one video decoder is safer on low-memory GPUs.
                             if (reel != null && reel.trimEndMs > reel.trimStartMs && pos >= reel.trimEndMs) {
                                 activeMp.seekTo(Math.max(0, reel.trimStartMs));
                                 pos = reel.trimStartMs;

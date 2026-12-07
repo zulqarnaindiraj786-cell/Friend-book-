@@ -77,6 +77,10 @@ public class MainActivity extends Activity {
     private int active = -1;
     private long foregroundStartedAt;
     private final com.friendbook.social.core.AppUpdates appUpdates = new com.friendbook.social.core.AppUpdates();
+    private final android.os.Handler appUpdateHandler = new android.os.Handler(android.os.Looper.getMainLooper());
+    private final Runnable delayedAppUpdateCheck = () -> {
+        if (!isFinishing() && !isDestroyed()) appUpdates.onResume(this);
+    };
     private final com.friendbook.social.d1.documents.ForegroundReadScope badgeReadScope =
             new com.friendbook.social.d1.documents.ForegroundReadScope();
 
@@ -744,6 +748,7 @@ public class MainActivity extends Activity {
     protected void onPause() {
         permissionHostResumed = false;
         notificationPermissionHandler.removeCallbacks(notificationPermissionPrompt);
+        appUpdateHandler.removeCallbacks(delayedAppUpdateCheck);
         FeedAlgorithm.onAppBackgrounded(this);
         super.onPause();
     }
@@ -752,7 +757,8 @@ public class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         foregroundStartedAt = System.currentTimeMillis();
-        if (!isFinishing()) appUpdates.onResume(this);
+        appUpdateHandler.removeCallbacks(delayedAppUpdateCheck);
+        appUpdateHandler.postDelayed(delayedAppUpdateCheck, 3_000L);
         permissionHostResumed = true;
         boolean freshSession = FeedAlgorithm.onAppResumed(this);
         if (freshSession) {
@@ -788,6 +794,7 @@ public class MainActivity extends Activity {
     protected void onDestroy() {
         badgeReadScope.close();
         appUpdates.dismiss();
+        appUpdateHandler.removeCallbacks(delayedAppUpdateCheck);
         notificationPermissionHandler.removeCallbacks(notificationPermissionPrompt);
         if (activeInstance == this) activeInstance = null;
         super.onDestroy();
