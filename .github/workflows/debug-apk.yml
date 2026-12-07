@@ -78,20 +78,17 @@ jobs:
             adb install -r "$GITHUB_WORKSPACE/app/build/outputs/apk/debug/app-debug.apk" || exit 1
             echo '::notice::launch-smoke clear-logcat-and-start'
             adb logcat -c || true
-            START_RESULT="$(adb shell am start -W -n com.friendbook.social/com.friendbook.social.SplashActivity 2>&1)"
-            START_STATUS=$?
-            echo "::notice::launch-smoke start-status=$START_STATUS $START_RESULT"
+            adb shell am start -W -n com.friendbook.social/com.friendbook.social.SplashActivity
             sleep 15
-            echo '::notice::launch-smoke verify-process'
-            PROC_LIST="$(adb shell ps -A 2>&1 | grep 'com.friendbook.social' || true)"
-            echo "::notice::launch-smoke process=$PROC_LIST"
-            if [ "$START_STATUS" != "0" ] || [ -z "$PROC_LIST" ]; then
+            adb shell ps -A > launch-smoke-process.log || true
+            if grep -q 'com.friendbook.social' launch-smoke-process.log; then
+              echo '::notice::Cold launch process remained alive for 15 seconds.'
+            else
               adb logcat -b all -d -v threadtime > launch-smoke-logcat.log || true
               grep -Ei 'FATAL EXCEPTION|AndroidRuntime|Fatal signal|com.friendbook.social|Process .*died|Exception|Unable to start' launch-smoke-logcat.log | tail -100 | while IFS= read -r line; do echo "::error::$line"; done
               echo '::error::FriendBook did not stay running after cold launch.'
               exit 1
             fi
-            echo '::notice::Cold launch process remained alive for 15 seconds.'
       - uses: actions/upload-artifact@v4
         if: github.event_name == 'workflow_dispatch' && inputs.launch_smoke && always()
         with:
