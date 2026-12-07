@@ -28,6 +28,9 @@ class AdsFastFirstFillGuards(unittest.TestCase):
         consent = (JAVA / 'core/ConsentManager.java').read_text()
         self.assertIn('public static boolean isAdsSdkInitialized()', consent)
         self.assertIn('private static final long SDK_BOOT_PRELOAD_FALLBACK_MS = 4_000L;', consent)
+        self.assertIn('MobileAds.initialize(appCtx, initializationStatus ->', consent)
+        self.assertNotIn('admob-bg-init', consent,
+                         'Mobile Ads startup must retain the known-good main-thread invocation contract.')
         self.assertIn('markReadyAndFlush(appCtx, true)', consent)
         # The 900ms unblock still exists so no UI waiter can hang, but it no longer fires ads early.
         self.assertIn('markReadyAndFlush(appCtx, false), 900L', consent)

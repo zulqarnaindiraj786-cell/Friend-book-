@@ -210,10 +210,11 @@ public final class ConsentManager {
             }
         }
         if (mobileAdsInitStarted.compareAndSet(false, true)) {
-            // Safety fallback: if Play Services takes > 900ms to fire callback, unblock pending ad requests immediately
+            // Restore the last known-good startup contract: Mobile Ads initialization is kicked
+            // off on the main thread. Older code invoked this directly from Application.onCreate;
+            // keep that SDK contract while retaining the bounded callback fallback below.
             MAIN_HANDLER.postDelayed(() -> markReadyAndFlush(appCtx, false), 900L);
-            // Initialize MobileAds on a dedicated thread to prevent UI thread ANR while booting AdMob fast
-            Thread initThread = new Thread(() -> {
+            Runnable initialize = () -> {
                 try {
                     MobileAds.initialize(appCtx, initializationStatus -> {
                         Log.i(AdsConfig.LOG_TAG, "MobileAds SDK initialized (App ID: "
@@ -225,9 +226,9 @@ public final class ConsentManager {
                     Log.e(AdsConfig.LOG_TAG, "MobileAds.initialize failed: " + t.getMessage(), t);
                     markReadyAndFlush(appCtx, true);
                 }
-            }, "admob-bg-init");
-            initThread.setPriority(Thread.NORM_PRIORITY + 1);
-            initThread.start();
+            };
+            if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) initialize.run();
+            else MAIN_HANDLER.post(initialize);
         }
     }
 
