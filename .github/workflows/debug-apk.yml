@@ -80,12 +80,10 @@ jobs:
             adb shell am start -W -n com.friendbook.social/com.friendbook.social.SplashActivity
             sleep 15
             echo '::notice::launch-smoke verify-foreground'
-            adb shell dumpsys activity activities > launch-smoke-activities.log
-            adb logcat -d -v time > launch-smoke-logcat.log
-            if ! grep -q 'com.friendbook.social' launch-smoke-activities.log; then
-              tail -120 launch-smoke-activities.log
+            if ! adb shell pidof com.friendbook.social > launch-smoke-process.log; then
+              adb logcat -d -v time > launch-smoke-logcat.log || true
               tail -300 launch-smoke-logcat.log
-              echo '::error::FriendBook package was absent from the activity stack after cold launch.'
+              echo '::error::FriendBook process was not alive after cold launch.'
               exit 1
             fi
             echo '::notice::launch-smoke dump-login-ui'
