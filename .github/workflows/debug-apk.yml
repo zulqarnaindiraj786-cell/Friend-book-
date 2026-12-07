@@ -85,7 +85,7 @@ jobs:
             echo '::notice::launch-smoke verify-process'
             PROC_LIST="$(adb shell ps -A 2>&1 | grep 'com.friendbook.social' || true)"
             echo "::notice::launch-smoke process=$PROC_LIST"
-            if [ "$START_STATUS" -ne 0 ] || [ -z "$PROC_LIST" ]; then
+            if [ "$START_STATUS" != "0" ] || [ -z "$PROC_LIST" ]; then
               adb logcat -b all -d -v threadtime > launch-smoke-logcat.log || true
               grep -Ei 'FATAL EXCEPTION|AndroidRuntime|Fatal signal|com.friendbook.social|Process .*died|Exception|Unable to start' launch-smoke-logcat.log | tail -100 | while IFS= read -r line; do echo "::error::$line"; done
               echo '::error::FriendBook did not stay running after cold launch.'
