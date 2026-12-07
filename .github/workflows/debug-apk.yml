@@ -80,10 +80,11 @@ jobs:
             adb shell am start -W -n com.friendbook.social/com.friendbook.social.SplashActivity
             sleep 15
             echo '::notice::launch-smoke verify-foreground'
-            ACTIVITY_STATE="$(adb shell dumpsys activity activities)"
-            if ! printf '%s\n' "$ACTIVITY_STATE" | grep -q 'com.friendbook.social'; then
-              printf '%s\n' "$ACTIVITY_STATE" | tail -120
-              adb logcat -d -v time | tail -300
+            adb shell dumpsys activity activities > launch-smoke-activities.log
+            adb logcat -d -v time > launch-smoke-logcat.log
+            if ! grep -q 'com.friendbook.social' launch-smoke-activities.log; then
+              tail -120 launch-smoke-activities.log
+              tail -300 launch-smoke-logcat.log
               echo '::error::FriendBook package was absent from the activity stack after cold launch.'
               exit 1
             fi
@@ -97,6 +98,12 @@ jobs:
               exit 1
             fi
             echo '::notice::Cold launch remained foregrounded and exposed its first screen.'
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'workflow_dispatch' && inputs.launch_smoke && always()
+        with:
+          name: FriendBook-launch-smoke-diagnostics
+          path: launch-smoke-*.log
+          if-no-files-found: ignore
       - uses: actions/upload-artifact@v4
         if: github.event_name != 'pull_request' && (github.event_name != 'push' || !contains(github.event.head_commit.message, '[android-compile-only]'))
         with:
