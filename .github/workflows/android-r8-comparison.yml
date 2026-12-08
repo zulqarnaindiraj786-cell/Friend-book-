@@ -1,0 +1,45 @@
+name: FriendBook R8 comparison builds
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    env:
+      FRIENDBOOK_RELEASE_STORE_FILE: ${{ runner.temp }}/friendbook-release.p12
+      FRIENDBOOK_RELEASE_STORE_PASSWORD: ${{ secrets.FRIENDBOOK_RELEASE_STORE_PASSWORD || secrets.FB_KEYSTORE_PASSWORD }}
+      FRIENDBOOK_RELEASE_KEY_ALIAS: ${{ secrets.FRIENDBOOK_RELEASE_KEY_ALIAS || secrets.FB_KEY_ALIAS }}
+      FRIENDBOOK_RELEASE_KEY_PASSWORD: ${{ secrets.FRIENDBOOK_RELEASE_KEY_PASSWORD || secrets.FB_KEY_PASSWORD }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 9.1.0
+      - name: Restore signing keystore from configured secret
+        env:
+          FRIENDBOOK_RELEASE_STORE_B64: ${{ secrets.FRIENDBOOK_RELEASE_STORE_B64 || secrets.FB_KEYSTORE_B64 }}
+        run: |
+          set -euo pipefail
+          test -n "$FRIENDBOOK_RELEASE_STORE_B64"
+          printf '%s' "$FRIENDBOOK_RELEASE_STORE_B64" | base64 --decode > "$FRIENDBOOK_RELEASE_STORE_FILE"
+          test -s "$FRIENDBOOK_RELEASE_STORE_FILE"
+      - name: Build optimized and no-R8 signed variants
+        run: |
+          set -euo pipefail
+          gradle :app:assembleRelease :app:bundleRelease :app:assembleReleaseUnminified :app:bundleReleaseUnminified --no-daemon --console=plain
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FriendBook-R8-comparison-${{ github.sha }}
+          path: |
+            app/build/outputs/apk/release/app-release.apk
+            app/build/outputs/bundle/release/app-release.aab
+            app/build/outputs/apk/releaseUnminified/app-releaseUnminified.apk
+            app/build/outputs/bundle/releaseUnminified/app-releaseUnminified.aab
+          if-no-files-found: error
+          retention-days: 30

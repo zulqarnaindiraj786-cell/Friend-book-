@@ -24,6 +24,7 @@ public class App extends Application implements SensorEventListener {
     private long lastShake = 0;
     private float lastX, lastY, lastZ;
     private boolean hasLast;
+    private boolean crashTraceDialogShown;
 
     private int startedCount = 0;
     private volatile int resumedCount = 0;
@@ -77,6 +78,9 @@ public class App extends Application implements SensorEventListener {
         Fb.init(this);
         com.friendbook.social.push.PushManager.init(this);
         com.friendbook.social.core.ConsentManager.ensureInitialized(this);
+        if (com.friendbook.social.BuildConfig.LOCAL_CRASH_TRACE_ENABLED) {
+            installLocalCrashTraceHandler();
+        }
         installCrashReporter();
         // A push or background worker can create the Application without an
         // Activity. Do not start profile listeners here;
@@ -85,6 +89,10 @@ public class App extends Application implements SensorEventListener {
         // Track real foreground time + apply friendbook zero-lag screen transitions
         registerActivityLifecycleCallbacks(new ActivityLifecycleCallbacks() {
             @Override public void onActivityResumed(Activity a) {
+                if (!crashTraceDialogShown) {
+                    crashTraceDialogShown = true;
+                    new Handler(Looper.getMainLooper()).post(() -> showPendingCrashTrace(a));
+                }
                 if (Prefs.instantTransitions(App.this)) {
                     a.overridePendingTransition(0, 0);
                 }
@@ -139,6 +147,56 @@ public class App extends Application implements SensorEventListener {
         if (sm != null) {
             Sensor acc = sm.getDefaultSensor(Sensor.TYPE_ACCELEROMETER);
             if (acc != null) sm.registerListener(this, acc, SensorManager.SENSOR_DELAY_NORMAL);
+        }
+    }
+
+    private void installLocalCrashTraceHandler() {
+        final Thread.UncaughtExceptionHandler previous = Thread.getDefaultUncaughtExceptionHandler();
+        Thread.setDefaultUncaughtExceptionHandler((thread, error) -> {
+            try (java.io.FileOutputStream out = openFileOutput("last_crash.txt", MODE_PRIVATE);
+                 java.io.OutputStreamWriter writer = new java.io.OutputStreamWriter(out, java.nio.charset.StandardCharsets.UTF_8);
+                 java.io.PrintWriter printer = new java.io.PrintWriter(writer)) {
+                printer.println("Thread: " + thread.getName());
+                error.printStackTrace(printer);
+                printer.flush();
+            } catch (Throwable writeError) {
+                android.util.Log.e("FriendBookCrash", "Could not save local crash trace", writeError);
+            }
+            if (previous != null) previous.uncaughtException(thread, error);
+            else { android.os.Process.killProcess(android.os.Process.myPid()); System.exit(10); }
+        });
+    }
+
+    private void showPendingCrashTrace(Activity activity) {
+        java.io.File crashFile = new java.io.File(getFilesDir(), "last_crash.txt");
+        if (!com.friendbook.social.BuildConfig.LOCAL_CRASH_TRACE_ENABLED || !crashFile.isFile()) return;
+        try {
+            java.io.ByteArrayOutputStream bytes = new java.io.ByteArrayOutputStream();
+            try (java.io.FileInputStream input = new java.io.FileInputStream(crashFile)) {
+                byte[] buffer = new byte[4096];
+                int count;
+                while ((count = input.read(buffer)) != -1) bytes.write(buffer, 0, count);
+            }
+            String trace = new String(bytes.toByteArray(), java.nio.charset.StandardCharsets.UTF_8);
+            android.widget.TextView text = new android.widget.TextView(activity);
+            text.setText(trace);
+            text.setTextIsSelectable(true);
+            text.setPadding(32, 24, 32, 24);
+            text.setTextSize(12);
+            android.widget.ScrollView scroll = new android.widget.ScrollView(activity);
+            scroll.addView(text);
+            new android.app.AlertDialog.Builder(activity)
+                    .setTitle("Last crash trace")
+                    .setView(scroll)
+                    .setPositiveButton("Copy", (dialog, which) -> {
+                        android.content.ClipboardManager clipboard = (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+                        if (clipboard != null) clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Crash trace", trace));
+                    })
+                    .setNegativeButton("Close", null)
+                    .show();
+            crashFile.delete();
+        } catch (Exception error) {
+            android.util.Log.e("FriendBookCrash", "Could not display saved crash trace", error);
         }
     }
 

@@ -17,8 +17,8 @@ android {
         buildConfigField 'String', 'CLOUDFLARE_API_URL', '"https://rough-firefly-dd7b.zulqarnaindiraj786.workers.dev"'
         minSdk 24
         targetSdk 36
-        versionCode 186
-        versionName '2.10.44'
+        versionCode 187
+        versionName '2.10.45'
         ndk {
             debugSymbolLevel 'FULL'
         }
@@ -50,6 +50,7 @@ android {
 
     buildTypes {
         release {
+            buildConfigField 'boolean', 'LOCAL_CRASH_TRACE_ENABLED', 'false'
             if (releaseSigningConfigured) {
                 signingConfig signingConfigs.release
             }
@@ -61,7 +62,15 @@ android {
         }
         debug {
             // Use Android's standard debug keystore; test builds must not depend on release credentials.
+            buildConfigField 'boolean', 'LOCAL_CRASH_TRACE_ENABLED', 'true'
             minifyEnabled false
+        }
+        releaseUnminified {
+            initWith release
+            buildConfigField 'boolean', 'LOCAL_CRASH_TRACE_ENABLED', 'true'
+            minifyEnabled false
+            shrinkResources false
+            matchingFallbacks = ['release']
         }
     }
 
