@@ -19,13 +19,13 @@ class NativeAdPlacementTests(unittest.TestCase):
         self.assertIn('((slot + 1) % NATIVE_AD_STEP == 0)', source)
         self.assertIn('return adsEnabled', source)
 
-    def test_native_pool_requests_wait_for_ump_eligibility_and_retry_after_consent_callback(self):
+    def test_native_pool_uses_direct_sdk_path_while_banner_consent_logic_stays_separate(self):
         ads = (JAVA / 'core/AdsConfig.java').read_text()
-        self.assertIn('!ConsentManager.canRequestAds(context)', ads)
-        self.assertGreaterEqual(ads.count('!ConsentManager.canRequestAds(context)'), 2)
-        consent = (JAVA / 'core/ConsentManager.java').read_text()
-        self.assertIn('requestConsentError -> {', consent)
-        self.assertIn('if (onAdsReady != null) onAdsReady.run();', consent)
+        self.assertIn('preloadBatchIntoPool(appCtx, feedNativeId(), true, 1);', ads)
+        self.assertIn('preloadBatchIntoPool(appCtx, reelsNativeId(), false, 1);', ads)
+        self.assertNotIn('ConsentManager.canRequestAds(context)', ads)
+        banner = (JAVA / 'core/AnchoredBannerPool.java').read_text()
+        self.assertIn('ConsentManager.canRequestAds(activity)', banner)
 
     def test_original_adaptive_banner_placements_are_preserved(self):
         banner = (JAVA / 'core/AnchoredBannerPool.java').read_text()

@@ -720,7 +720,7 @@ public class AdsConfig {
      * Never blocks feed scrolling and never retries in a loop on failure.
      */
     public static void preloadFeedBatchNow(final Context context, final int count) {
-        if (context == null || !nativeAdsEnabled() || !ConsentManager.canRequestAds(context)) return;
+        if (context == null || !nativeAdsEnabled()) return;
         final Context appCtx = context.getApplicationContext();
         cachedAppCtx = appCtx;
         MAIN_UI_HANDLER.post(() -> ConsentManager.runWhenInitialized(appCtx, () -> {
@@ -747,7 +747,7 @@ public class AdsConfig {
      * Never blocks Reels scrolling and never retries in a loop on failure.
      */
     public static void preloadReelsBatchNow(final Context context, final int count) {
-        if (context == null || !nativeAdsEnabled() || !ConsentManager.canRequestAds(context)) return;
+        if (context == null || !nativeAdsEnabled()) return;
         final Context appCtx = context.getApplicationContext();
         cachedAppCtx = appCtx;
         MAIN_UI_HANDLER.post(() -> ConsentManager.runWhenInitialized(appCtx, () -> {

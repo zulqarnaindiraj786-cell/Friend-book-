@@ -19,8 +19,8 @@ android {
         buildConfigField 'String', 'CLOUDFLARE_API_URL', '"https://rough-firefly-dd7b.zulqarnaindiraj786.workers.dev"'
         minSdk 24
         targetSdk 36
-        versionCode 194
-        versionName '2.10.52'
+        versionCode 195
+        versionName '2.10.53'
         ndk {
             debugSymbolLevel 'FULL'
         }
