@@ -2272,7 +2272,9 @@ public class ReelsFragment extends Fragment {
             void pause() {
                 wantPlay = false;
                 cancelQualityUpgrade();
-                if (!mpPrepared) releasePlayerOnly();
+                // Keep at most the selected page's decoder alive; detached/paused pages
+                // release their MediaPlayer instead of retaining multiple GPU surfaces.
+                releasePlayerOnly();
                 uiHandler.removeCallbacks(progressTicker);
                 bufferingSpinner.setVisibility(View.GONE);
                 pausedBadge.setVisibility(View.GONE);

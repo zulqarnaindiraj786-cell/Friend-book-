@@ -1,5 +1,4 @@
 plugins {
-    id 'org.jetbrains.kotlin.android'
     id 'com.android.application'
     id 'com.google.gms.google-services'
 }
@@ -18,8 +17,8 @@ android {
         buildConfigField 'String', 'CLOUDFLARE_API_URL', '"https://rough-firefly-dd7b.zulqarnaindiraj786.workers.dev"'
         minSdk 24
         targetSdk 36
-        versionCode 184
-        versionName '2.10.42'
+        versionCode 185
+        versionName '2.10.43'
         ndk {
             debugSymbolLevel 'FULL'
         }
@@ -72,7 +71,11 @@ android {
     testOptions { unitTests.includeAndroidResources = true }
     buildFeatures { buildConfig true }
 
-    kotlinOptions { jvmTarget = "17" }
+    kotlin {
+        compilerOptions {
+            jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17
+        }
+    }
 
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
@@ -88,6 +91,7 @@ gradle.taskGraph.whenReady { graph ->
 }
 
 dependencies {
+    implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2'
     implementation "androidx.media3:media3-transformer:1.5.1"
     implementation "androidx.media3:media3-effect:1.5.1"
     implementation 'com.google.android.play:app-update:2.1.0'
@@ -111,7 +115,7 @@ dependencies {
     implementation 'androidx.browser:browser:1.8.0'
 
     // 📢 Google AdMob Production Ads SDK + UMP GDPR Consent SDK
-    implementation 'com.google.android.gms:play-services-ads:22.5.0'
+    implementation 'com.google.android.gms:play-services-ads:24.9.0'
     // Placement mappings stay in AdMob; use the adapter from the GMA 22.x generation.
     implementation 'com.google.android.ump:user-messaging-platform:3.2.0'
 

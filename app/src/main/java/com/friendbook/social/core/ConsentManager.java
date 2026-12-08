@@ -213,21 +213,17 @@ public final class ConsentManager {
             // Safety fallback: if Play Services takes > 900ms to fire callback, unblock pending ad requests immediately
             MAIN_HANDLER.postDelayed(() -> markReadyAndFlush(appCtx, false), 900L);
             // Initialize MobileAds on a dedicated thread to prevent UI thread ANR while booting AdMob fast
-            Thread initThread = new Thread(() -> {
-                try {
-                    MobileAds.initialize(appCtx, initializationStatus -> {
-                        Log.i(AdsConfig.LOG_TAG, "MobileAds SDK initialized (App ID: "
-                                + AdsConfig.APP_ID + ", Feed: " + AdsConfig.FEED_NATIVE_ID
-                                + ", Reels: " + AdsConfig.REELS_NATIVE_ID + ")");
-                        markReadyAndFlush(appCtx, true);
-                    });
-                } catch (Throwable t) {
-                    Log.e(AdsConfig.LOG_TAG, "MobileAds.initialize failed: " + t.getMessage(), t);
+            try {
+                AdsSdkBootstrap.initialize(appCtx, initializationStatus -> {
+                    Log.i(AdsConfig.LOG_TAG, "MobileAds SDK initialized (App ID: "
+                            + AdsConfig.APP_ID + ", Feed: " + AdsConfig.FEED_NATIVE_ID
+                            + ", Reels: " + AdsConfig.REELS_NATIVE_ID + ")");
                     markReadyAndFlush(appCtx, true);
-                }
-            }, "admob-bg-init");
-            initThread.setPriority(Thread.NORM_PRIORITY + 1);
-            initThread.start();
+                });
+            } catch (Throwable t) {
+                Log.e(AdsConfig.LOG_TAG, "MobileAds.initialize failed: " + t.getMessage(), t);
+                markReadyAndFlush(appCtx, true);
+            }
         }
     }
 
