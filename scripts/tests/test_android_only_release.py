@@ -15,7 +15,7 @@ class AndroidOnlyReleaseTests(unittest.TestCase):
 
     def test_signed_apk_aab_tests_and_mapping_are_retained(self):
         workflow = WORKFLOW.read_text()
-        for required in ('testReleaseUnitTest bundleRelease assembleRelease',
+        for required in ('testDebugUnitTest bundleRelease assembleRelease',
                          'friendbook-playstore.aab', 'friendbook.apk',
                          'friendbook-mapping.txt', 'FriendBook-release-mapping',
                          'Reject private credentials in Android sources',
