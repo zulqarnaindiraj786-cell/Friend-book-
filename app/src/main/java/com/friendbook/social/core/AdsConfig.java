@@ -257,7 +257,7 @@ public class AdsConfig {
         return c.getApplicationContext().getSharedPreferences(PREF, Context.MODE_PRIVATE);
     }
 
-    /** Watches Firestore `config/ads` v3 fields (ignores retired legacy IDs so new real IDs stay active). */
+    /** Watches Cloudflare D1 `config/ads` v3 fields (ignores retired legacy IDs so production IDs stay active). */
     public static void startWatching() {
         if (reg != null) return;
         try {
@@ -282,7 +282,7 @@ public class AdsConfig {
         }
     }
 
-    /** Saves real Feed & Reels Native Ad Unit IDs to Firestore `config/ads` (Admin Panel). */
+    /** Saves real Feed & Reels Native Ad Unit IDs to Cloudflare D1 `config/ads` (Admin Panel). */
     public static void save(String newFeedNativeId, String newReelsNativeId, boolean isEnabled, Context ctx) {
         String cleanFeed = isRealProductionUnit(newFeedNativeId) ? newFeedNativeId.trim() : FEED_NATIVE_ID;
         String cleanReels = isRealProductionUnit(newReelsNativeId) ? newReelsNativeId.trim() : REELS_NATIVE_ID;
