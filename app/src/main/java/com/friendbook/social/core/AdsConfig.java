@@ -732,13 +732,10 @@ public class AdsConfig {
                 if (missing > 0 && feedInFlight <= 0) {
                     feedInFlight = 1;
                     feedInFlightSinceMs = now;
-                    // Fast first fill: with an empty pool ask for ONE ad — a single request lands
-                    // noticeably sooner than a 5-ad batch — then the pool is topped back up to 5
-                    // straight after that ad arrives (see the forNativeAd callback).
-                    int reqCount = FEED_POOL.isEmpty()
-                            ? 1
-                            : Math.min(AD_POOL_SIZE, Math.max(1, Math.max(missing, count)));
-                    preloadBatchIntoPool(appCtx, feedNativeId(), true, reqCount);
+                    // Native ad requests must use loadAd(), not loadAds(): AdMob mediation
+                    // adapters do not participate in bulk loadAds requests. Replenish one request
+                    // at a time from the successful callback to preserve mediation and fill.
+                    preloadBatchIntoPool(appCtx, feedNativeId(), true, 1);
                 }
             }
             startPoolTopUpTicker(appCtx);
@@ -762,11 +759,9 @@ public class AdsConfig {
                 if (missing > 0 && reelsInFlight <= 0) {
                     reelsInFlight = 1;
                     reelsInFlightSinceMs = now;
-                    // Fast first fill for Reels too: one ad first, the remaining four right after.
-                    int reqCount = REELS_POOL.isEmpty()
-                            ? 1
-                            : Math.min(AD_POOL_SIZE, Math.max(1, Math.max(missing, count)));
-                    preloadBatchIntoPool(appCtx, reelsNativeId(), false, reqCount);
+                    // Match AdMob mediation behavior used by the original working placements:
+                    // one native request at a time, replenished after a successful response.
+                    preloadBatchIntoPool(appCtx, reelsNativeId(), false, 1);
                 }
             }
             startPoolTopUpTicker(appCtx);
@@ -1195,7 +1190,6 @@ public class AdsConfig {
                             .setMediaAspectRatio(com.google.android.gms.ads.nativead.NativeAdOptions.NATIVE_MEDIA_ASPECT_RATIO_ANY)
                             .setVideoOptions(videoOptions)
                             .build();
-            final com.google.android.gms.ads.AdLoader[] loaderRef = new com.google.android.gms.ads.AdLoader[1];
             MAIN_UI_HANDLER.postDelayed(() -> {
                 synchronized (AdsConfig.class) {
                     if (isFeedPool) feedInFlight = Math.max(0, feedInFlight - 1);
@@ -1205,13 +1199,15 @@ public class AdsConfig {
             com.google.android.gms.ads.AdLoader adLoader =
                     new com.google.android.gms.ads.AdLoader.Builder(appCtx, unitId)
                             .forNativeAd(nativeAd -> {
-                                boolean done = loaderRef[0] == null || !loaderRef[0].isLoading();
                                 synchronized (AdsConfig.class) {
-                                    if (isFeedPool) lastFeedFailAtMs = 0L;
-                                    else lastReelsFailAtMs = 0L;
-                                    if (done) {
-                                        if (isFeedPool) feedInFlight = Math.max(0, feedInFlight - 1);
-                                        else reelsInFlight = Math.max(0, reelsInFlight - 1);
+                                    if (isFeedPool) {
+                                        lastFeedFailAtMs = 0L;
+                                        feedInFlight = Math.max(0, feedInFlight - 1);
+                                        feedFirstFillRetryUsed = false;
+                                    } else {
+                                        lastReelsFailAtMs = 0L;
+                                        reelsInFlight = Math.max(0, reelsInFlight - 1);
+                                        reelsFirstFillRetryUsed = false;
                                     }
                                     onNativeAdLoaded(appCtx);
                                     nativeAd.setOnPaidEventListener(adValue -> recordPaidEvent(appCtx, adValue));
@@ -1226,7 +1222,7 @@ public class AdsConfig {
                                 // flight, so no duplicate request is ever issued.
                                 if (isFeedPool) ensureFeedPoolReplenished(appCtx);
                                 else ensureReelsPoolReplenished(appCtx);
-                                if (done) notifyChange();
+                                notifyChange();
                             })
                             .withAdListener(new com.google.android.gms.ads.AdListener() {
                                 @Override
@@ -1243,6 +1239,14 @@ public class AdsConfig {
                                     String detail = adError != null
                                             ? (adError.getDomain() + ": " + adError.getMessage())
                                             : "unknown error";
+                                    if (adError != null && adError.getResponseInfo() != null) {
+                                        for (com.google.android.gms.ads.AdapterResponseInfo adapter
+                                                : adError.getResponseInfo().getAdapterResponses()) {
+                                            detail += " | " + adapter.getAdapterClassName() + " → "
+                                                    + (adapter.getAdError() == null ? "no adapter error"
+                                                    : adapter.getAdError().getMessage());
+                                        }
+                                    }
                                     onNativeAdFailed(appCtx, code, detail);
                                     // If ad fails, do NOT retry in a loop — record cooldown and let feed/reels show content without ad.
                                     boolean scheduleFirstFillRetry;
@@ -1278,8 +1282,9 @@ public class AdsConfig {
                             })
                             .withNativeAdOptions(adOptions)
                             .build();
-            loaderRef[0] = adLoader;
-            adLoader.loadAds(buildHighValueAdRequest(!isFeedPool), Math.min(AD_POOL_SIZE, Math.max(1, batchCount)));
+            // Single loadAd requests preserve mediation; bulk loadAds bypasses adapters for
+            // several third-party native networks and had left native placements with no fill.
+            adLoader.loadAd(new com.google.android.gms.ads.AdRequest.Builder().build());
         } catch (Throwable t) {
             synchronized (AdsConfig.class) {
                 if (isFeedPool) {

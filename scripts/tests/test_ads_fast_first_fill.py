@@ -9,8 +9,10 @@ JAVA = ROOT / 'app/src/main/java/com/friendbook/social'
 class AdsFastFirstFillGuards(unittest.TestCase):
     def test_empty_pool_asks_for_one_ad_and_tops_up_after_it_lands(self):
         source = (JAVA / 'core/AdsConfig.java').read_text()
-        self.assertIn('int reqCount = FEED_POOL.isEmpty()', source)
-        self.assertIn('int reqCount = REELS_POOL.isEmpty()', source)
+        self.assertIn('preloadBatchIntoPool(appCtx, feedNativeId(), true, 1);', source)
+        self.assertIn('preloadBatchIntoPool(appCtx, reelsNativeId(), false, 1);', source)
+        self.assertIn('adLoader.loadAd(new com.google.android.gms.ads.AdRequest.Builder().build());', source)
+        self.assertNotIn('adLoader.loadAds(', source)
         self.assertIn('if (isFeedPool) ensureFeedPoolReplenished(appCtx);', source)
         self.assertIn('else ensureReelsPoolReplenished(appCtx);', source)
 
