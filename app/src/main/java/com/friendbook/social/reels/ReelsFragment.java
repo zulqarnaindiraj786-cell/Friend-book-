@@ -905,24 +905,23 @@ public class ReelsFragment extends Fragment {
             return true;
         }
 
-        private boolean lastAdsActive = false;
+        private boolean lastAdsActive = AdsConfig.nativeAdsEnabled();
 
         private boolean adsActive() {
-            boolean active = AdsConfig.nativeAdsEnabled() && AdsConfig.hasReadyReelsSlotOrPoolAd(0);
-            lastAdsActive = active;
-            return active;
+            // Placement depends on the configured switch, not whether the asynchronous pool
+            // happens to have filled yet. Create ad pages immediately; their holders wait for
+            // real AdMob inventory. Previously an empty pool suppressed every Reel ad position.
+            return AdsConfig.nativeAdsEnabled();
         }
 
         void onPoolAdAvailable() {
-            if (!lastAdsActive && AdsConfig.nativeAdsEnabled() && AdsConfig.hasReadyReelsSlotOrPoolAd(0)
-                    && !data.isEmpty()) {
-                lastAdsActive = true;
-                int ads = data.size() / REELS_PER_AD;
-                for (int k = 0; k < ads; k++) {
-                    int adPos = (k + 1) * REEL_AD_STEP - 1;
-                    notifyItemInserted(adPos);
-                }
+            boolean activeNow = AdsConfig.nativeAdsEnabled();
+            if (activeNow != lastAdsActive) {
+                lastAdsActive = activeNow;
+                notifyDataSetChanged();
             }
+            // Pool completion also lets visible waiters bind/render newly arrived real ads;
+            // the cadence positions themselves already exist while the pool is empty.
         }
 
         private int adCount() {

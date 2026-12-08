@@ -19,8 +19,8 @@ android {
         buildConfigField 'String', 'CLOUDFLARE_API_URL', '"https://rough-firefly-dd7b.zulqarnaindiraj786.workers.dev"'
         minSdk 24
         targetSdk 36
-        versionCode 122
-        versionName '2.8.90'
+        versionCode 123
+        versionName '2.8.91'
         ndk {
             debugSymbolLevel 'FULL'
         }
@@ -106,7 +106,7 @@ dependencies {
     implementation 'androidx.browser:browser:1.8.0'
 
     // 📢 Google AdMob Production Ads SDK + UMP GDPR Consent SDK
-    implementation 'com.google.android.gms:play-services-ads:22.5.0'
+    implementation 'com.google.android.gms:play-services-ads:24.9.0'
     implementation 'com.google.android.ump:user-messaging-platform:2.2.0'
 
     implementation 'androidx.core:core:1.13.1'

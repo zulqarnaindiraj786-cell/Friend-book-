@@ -585,7 +585,6 @@ public class AdsConfig {
         if (toDestroy != null) {
             SHOWN_OR_DISPOSED_ADS.add(toDestroy);
             String sig = adSignature(toDestroy);
-            if (!sig.isEmpty()) SHOWN_SIGNATURES.add(sig);
             final com.google.android.gms.ads.nativead.NativeAd target = toDestroy;
             MAIN_UI_HANDLER.post(() -> {
                 try { target.destroy(); } catch (Throwable ignored) { }
@@ -849,7 +848,7 @@ public class AdsConfig {
         SlotAdReadyCallback targetCb = null;
         synchronized (AdsConfig.class) {
             String sig = adSignature(incomingAd);
-            if (SHOWN_OR_DISPOSED_ADS.contains(incomingAd) || (!sig.isEmpty() && SHOWN_SIGNATURES.contains(sig))) {
+            if (SHOWN_OR_DISPOSED_ADS.contains(incomingAd)) {
                 try { incomingAd.destroy(); } catch (Throwable ignored) { }
                 return;
             }
@@ -862,7 +861,6 @@ public class AdsConfig {
                     if (!FEED_SLOT_ADS.containsKey(slot) && entry.getValue() != null) {
                         targetCb = entry.getValue();
                         SHOWN_OR_DISPOSED_ADS.add(incomingAd);
-                        if (!sig.isEmpty()) SHOWN_SIGNATURES.add(sig);
                         lastPolledSignature = sig;
                         FEED_SLOT_ADS.put(slot, incomingAd);
                         syncRealNativeAdToSlot(slot, incomingAd);
@@ -888,7 +886,7 @@ public class AdsConfig {
         SlotAdReadyCallback targetCb = null;
         synchronized (AdsConfig.class) {
             String sig = adSignature(incomingAd);
-            if (SHOWN_OR_DISPOSED_ADS.contains(incomingAd) || (!sig.isEmpty() && SHOWN_SIGNATURES.contains(sig))) {
+            if (SHOWN_OR_DISPOSED_ADS.contains(incomingAd)) {
                 try { incomingAd.destroy(); } catch (Throwable ignored) { }
                 return;
             }
@@ -901,7 +899,6 @@ public class AdsConfig {
                     if (!REELS_SLOT_ADS.containsKey(slot) && entry.getValue() != null) {
                         targetCb = entry.getValue();
                         SHOWN_OR_DISPOSED_ADS.add(incomingAd);
-                        if (!sig.isEmpty()) SHOWN_SIGNATURES.add(sig);
                         lastPolledSignature = sig;
                         REELS_SLOT_ADS.put(slot, incomingAd);
                         syncRealNativeAdToSlot(slot + 10000, incomingAd);
@@ -959,7 +956,6 @@ public class AdsConfig {
                 FEED_SLOT_WAITERS.remove(slotOrdinal);
                 SHOWN_OR_DISPOSED_ADS.add(ad);
                 String sig = adSignature(ad);
-                if (!sig.isEmpty()) SHOWN_SIGNATURES.add(sig);
                 FEED_SLOT_ADS.put(slotOrdinal, ad);
                 syncRealNativeAdToSlot(slotOrdinal, ad);
             } else {
@@ -991,14 +987,13 @@ public class AdsConfig {
     }
 
     private static String lastPolledSignature = "";
-    private static final java.util.Set<String> SHOWN_SIGNATURES = new java.util.HashSet<>();
 
     private static void offerDistinctToPool(
             java.util.Deque<com.google.android.gms.ads.nativead.NativeAd> pool,
             com.google.android.gms.ads.nativead.NativeAd ad) {
         if (ad == null) return;
         String sig = adSignature(ad);
-        if (SHOWN_OR_DISPOSED_ADS.contains(ad) || (!sig.isEmpty() && SHOWN_SIGNATURES.contains(sig))) {
+        if (SHOWN_OR_DISPOSED_ADS.contains(ad)) {
             try { ad.destroy(); } catch (Throwable ignored) { }
             return;
         }
@@ -1029,12 +1024,11 @@ public class AdsConfig {
             if (candidate == null) continue;
             String sig = adSignature(candidate);
             // Never show an ad that was already shown or disposed — dispose it immediately!
-            if (SHOWN_OR_DISPOSED_ADS.contains(candidate) || (!sig.isEmpty() && SHOWN_SIGNATURES.contains(sig))) {
+            if (SHOWN_OR_DISPOSED_ADS.contains(candidate)) {
                 try { candidate.destroy(); } catch (Throwable ignored) { }
                 continue;
             }
             SHOWN_OR_DISPOSED_ADS.add(candidate);
-            if (!sig.isEmpty()) SHOWN_SIGNATURES.add(sig);
             lastPolledSignature = sig;
             return candidate;
         }
@@ -1078,7 +1072,6 @@ public class AdsConfig {
                 REELS_SLOT_WAITERS.remove(slotOrdinal);
                 SHOWN_OR_DISPOSED_ADS.add(ad);
                 String sig = adSignature(ad);
-                if (!sig.isEmpty()) SHOWN_SIGNATURES.add(sig);
                 REELS_SLOT_ADS.put(slotOrdinal, ad);
                 syncRealNativeAdToSlot(slotOrdinal + 10000, ad);
             } else {

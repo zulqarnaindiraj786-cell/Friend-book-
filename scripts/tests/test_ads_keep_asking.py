@@ -39,6 +39,13 @@ class AdsKeepAskingGuards(unittest.TestCase):
         self.assertIn('MAIN_UI_HANDLER.postDelayed(this, POOL_TOP_UP_INTERVAL_MS);', self.ads)
         self.assertEqual(self.ads.count('startPoolTopUpTicker(appCtx);'), 3)
 
+    def test_repeated_ad_creatives_are_not_permanently_discarded(self):
+        # AdMob may legitimately return the same creative text in later requests. The old
+        # process-lifetime signature set destroyed all matching later ads, emptying the pool.
+        absent(self, 'SHOWN_SIGNATURES', self.ads, 'AdsConfig')
+        self.assertIn('SHOWN_OR_DISPOSED_ADS.contains(candidate)', self.ads)
+        self.assertIn('SHOWN_OR_DISPOSED_ADS.contains(ad)', self.ads)
+
     def test_the_real_admob_failure_reason_is_stored_and_shown(self):
         self.assertIn('private static final String KEY_LAST_ERROR_MSG = "last_error_message";', self.ads)
         self.assertIn('adError.getDomain() + ": " + adError.getMessage()', self.ads)
