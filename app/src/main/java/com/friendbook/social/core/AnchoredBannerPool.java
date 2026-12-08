@@ -66,6 +66,7 @@ public final class AnchoredBannerPool {
     private final Placement placement;
     private final Diagnostic diagnostic;
     private final Handler main = new Handler(Looper.getMainLooper());
+    private int scheduledLoads;
     private final ArrayDeque<CachedBanner> ready = new ArrayDeque<>();
     private final Map<AdView, Runnable> loading = new LinkedHashMap<>();
     private final Map<FrameLayout, Slot> slots = new LinkedHashMap<>();
@@ -228,10 +229,10 @@ public final class AnchoredBannerPool {
             diagnostic.status = "Not enough width for a 320 × 50 banner";
             return;
         }
-        int missing = PRELOAD - ready.size() - loading.size();
+        int missing = PRELOAD - ready.size() - loading.size() - scheduledLoads;
         // Once the server returns no-fill, retry one request per cooldown, not
         // a new burst of three. Resume filling all three on successful fill.
-        if (recovering) missing = Math.min(missing, Math.max(0, 1 - loading.size()));
+        if (recovering) missing = Math.min(missing, Math.max(0, 1 - loading.size() - scheduledLoads));
         for (int i = 0; i < missing; i++) load();
     }
 
@@ -258,6 +259,15 @@ public final class AnchoredBannerPool {
     static AdSize bannerSize() { return AdSize.BANNER; }
 
     private void load() {
+        // AdView construction and SDK request startup can contend with input/layout. Let the
+        // hosting screen finish its current frame before starting each prefetch request.
+        scheduledLoads++;
+        main.postDelayed(this::loadNow, 300L);
+    }
+
+    private void loadNow() {
+        scheduledLoads = Math.max(0, scheduledLoads - 1);
+        if (activity.isFinishing() || (android.os.Build.VERSION.SDK_INT >= 17 && activity.isDestroyed())) return;
         AdView ad = new AdView(activity);
         ad.setAdUnitId(placement.unit);
         ad.setAdSize(bannerSize());

@@ -56,6 +56,9 @@ public class FullscreenMediaActivity extends Activity {
     private TextView likeEmojiTv;
     private TextView likeLabelTv;
     private TextView commentBtn;
+    private VideoView fullscreenVideo;
+    private boolean videoPrepared;
+    private boolean resumeVideoOnForeground = true;
 
     private final FastCache.ReactionObserver reactionObserver = (pid, mine, total) -> {
         if (pid != null && pid.equals(postId)) {
@@ -86,12 +89,17 @@ public class FullscreenMediaActivity extends Activity {
 
         if ("video".equals(type) && url != null) {
             VideoView vv = new VideoView(this);
+            fullscreenVideo = vv;
             root.addView(vv, new FrameLayout.LayoutParams(-1, -1, Gravity.CENTER));
             MediaController mc = new MediaController(this);
             mc.setAnchorView(vv);
             vv.setMediaController(mc);
             vv.setVideoURI(Uri.parse(url));
-            vv.setOnPreparedListener(mp -> { mp.setLooping(true); vv.start(); });
+            vv.setOnPreparedListener(mp -> {
+                videoPrepared = true;
+                mp.setLooping(true);
+                if (resumeVideoOnForeground && !isFinishing()) vv.start();
+            });
         } else {
             final ImageView iv = new ImageView(this);
             iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
@@ -453,6 +461,32 @@ public class FullscreenMediaActivity extends Activity {
         i.setType("text/plain");
         i.putExtra(Intent.EXTRA_TEXT, title + "\n" + url);
         startActivity(Intent.createChooser(i, "Share"));
+    }
+
+    @Override protected void onPause() {
+        if (fullscreenVideo != null && videoPrepared) {
+            try {
+                resumeVideoOnForeground = fullscreenVideo.isPlaying();
+                if (resumeVideoOnForeground) fullscreenVideo.pause();
+            } catch (Throwable ignored) { }
+        }
+        super.onPause();
+    }
+
+    @Override protected void onResume() {
+        super.onResume();
+        if (fullscreenVideo != null && videoPrepared && resumeVideoOnForeground) {
+            try { fullscreenVideo.start(); } catch (Throwable ignored) { }
+        }
+    }
+
+    @Override protected void onDestroy() {
+        if (fullscreenVideo != null) {
+            try { fullscreenVideo.stopPlayback(); } catch (Throwable ignored) { }
+            fullscreenVideo = null;
+            videoPrepared = false;
+        }
+        super.onDestroy();
     }
 
     private void downloadPhoto(String url) {

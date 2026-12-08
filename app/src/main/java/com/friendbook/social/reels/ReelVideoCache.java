@@ -155,6 +155,18 @@ public final class ReelVideoCache {
         return "";
     }
 
+    /** File checks and LRU timestamp updates run off the UI thread. */
+    public interface CachedFileCallback { void onResult(File file); }
+    public static void getCachedFileAsync(Context c, String rawVideoUrl, android.os.Handler callbackHandler,
+                                          CachedFileCallback callback) {
+        if (c == null || callbackHandler == null || callback == null) return;
+        final Context app = c.getApplicationContext();
+        PREFETCH_POOL.execute(() -> {
+            File result = getCachedFile(app, rawVideoUrl);
+            callbackHandler.post(() -> callback.onResult(result));
+        });
+    }
+
     /** Returns the ready local cached MP4 file if fully downloaded, or null if not yet cached. */
     public static File getCachedFile(Context c, String rawVideoUrl) {
         if (c == null || rawVideoUrl == null || rawVideoUrl.isEmpty()) return null;

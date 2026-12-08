@@ -2056,18 +2056,11 @@ public class ReelsFragment extends Fragment {
                 // 0.0ms Instant Poster Frame without downloading remote .mp4 via Glide in parallel with MediaPlayer!
                 Context c = itemView.getContext();
                 String thumbUrl = ReelVideoCache.deriveThumbUrl(r.videoUrl, r.thumbUrl);
-                File localCached = ReelVideoCache.getCachedFile(c, r.videoUrl);
-                bufferingSpinner.setVisibility((localCached == null && autoPlayNow) ? View.VISIBLE : View.GONE);
+                // Keep poster binding independent of disk access; cache probing happens asynchronously below.
+                bufferingSpinner.setVisibility(autoPlayNow ? View.VISIBLE : View.GONE);
                 if (!thumbUrl.isEmpty()) {
                     posterView.setVisibility(View.VISIBLE);
                     Ui.img(c, posterView, thumbUrl);
-                } else if (localCached != null) {
-                    posterView.setVisibility(View.VISIBLE);
-                    com.bumptech.glide.Glide.with(c.getApplicationContext())
-                            .load(localCached)
-                            .fitCenter()
-                            .dontAnimate()
-                            .into(posterView);
                 } else {
                     try { com.bumptech.glide.Glide.with(c.getApplicationContext()).clear(posterView); } catch (Throwable ignored) {}
                     posterView.setImageDrawable(Ui.round(c, 0xFF141824, 0));
@@ -2092,9 +2085,20 @@ public class ReelsFragment extends Fragment {
                 final String targetUrl = reel.videoUrl;
                 mpPrepared = false;
 
-                File cached = ReelVideoCache.getCachedFile(ctx, targetUrl);
-                bufferingSpinner.setVisibility((cached == null && wantPlay) ? View.VISIBLE : View.GONE);
+                final long lookupToken = ++cacheLookupToken;
+                bufferingSpinner.setVisibility(wantPlay ? View.VISIBLE : View.GONE);
+                ReelVideoCache.getCachedFileAsync(ctx, targetUrl, uiHandler, cached -> {
+                    if (lookupToken != cacheLookupToken || !wantPlay || reel == null
+                            || !java.util.Objects.equals(targetUrl, reel.videoUrl)
+                            || getBindingAdapterPosition() != playingPos) return;
+                    prepareMediaPlayerWithCache(ctx, targetUrl, cached);
+                });
+            }
 
+            private long cacheLookupToken;
+
+            private void prepareMediaPlayerWithCache(Context ctx, String targetUrl, File cached) {
+                if (!wantPlay || reel == null || !java.util.Objects.equals(targetUrl, reel.videoUrl)) return;
                 MediaPlayer mp = new MediaPlayer();
                 activeMp = mp;
                 try {
@@ -2280,14 +2284,9 @@ public class ReelsFragment extends Fragment {
                     final MediaPlayer emp = new MediaPlayer();
                     externalAudioMp = emp;
                     emp.setLooping(true);
-                    File cached = ReelVideoCache.getCachedFile(ctx, soundUrl);
-                    if (cached != null) {
-                        try (FileInputStream fis = new FileInputStream(cached)) {
-                            emp.setDataSource(fis.getFD());
-                        }
-                    } else {
-                        emp.setDataSource(ctx, Uri.parse(soundUrl));
-                    }
+                    // External soundtrack is a secondary audio track; avoid synchronous cache
+                    // filesystem probes on the UI thread and stream it asynchronously instead.
+                    emp.setDataSource(ctx, Uri.parse(soundUrl));
                     emp.setOnPreparedListener(player -> {
                         if (player == externalAudioMp && wantPlay && !userPaused && !muted) {
                             try { player.start(); } catch (Throwable ignored) {}
@@ -2366,11 +2365,9 @@ public class ReelsFragment extends Fragment {
                         if (activeMp.isPlaying()) activeMp.pause();
                     } catch (Throwable ignored) { }
                 }
-                if (externalAudioMp != null) {
-                    try {
-                        if (externalAudioMp.isPlaying()) externalAudioMp.pause();
-                    } catch (Throwable ignored) { }
-                }
+                // Detached/hidden holders must not retain decoder, surface, or audio resources.
+                // The next visible play will prepare a fresh player against the retained poster.
+                releasePlayerOnly();
             }
 
             private void releasePlayerOnly() {
