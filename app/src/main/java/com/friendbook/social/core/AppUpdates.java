@@ -12,9 +12,27 @@ import com.google.android.play.core.install.model.UpdateAvailability;
 public final class AppUpdates {
     static final String STORE = AdsConfig.PLAY_STORE_URL;
     private AlertDialog gate;
+    private Activity resumedActivity;
+    private final android.os.Handler main = new android.os.Handler(android.os.Looper.getMainLooper());
+    private final Runnable delayedCheck = () -> {
+        Activity activity = resumedActivity;
+        if (activity == null || activity.isFinishing() || activity.isDestroyed()) return;
+        checkForUpdate(activity);
+    };
     private static final long PROMPT_COOLDOWN_MS = 24L * 60L * 60L * 1000L;
 
     public void onResume(Activity activity) {
+        resumedActivity = activity;
+        main.removeCallbacks(delayedCheck);
+        main.postDelayed(delayedCheck, 3_000L);
+    }
+
+    public void onPause() {
+        resumedActivity = null;
+        main.removeCallbacks(delayedCheck);
+    }
+
+    private void checkForUpdate(Activity activity) {
         AppUpdateManagerFactory.create(activity).getAppUpdateInfo().addOnSuccessListener(activity, info -> {
             if (activity.isFinishing() || activity.isDestroyed()) return;
             if (requiresUpdate(info.updateAvailability(), info.availableVersionCode())) {

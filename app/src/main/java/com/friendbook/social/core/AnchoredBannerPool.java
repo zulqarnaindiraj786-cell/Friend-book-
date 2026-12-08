@@ -228,11 +228,11 @@ public final class AnchoredBannerPool {
             diagnostic.status = "Not enough width for a 320 × 50 banner";
             return;
         }
+        // Build AdViews lazily and keep only one SDK request in flight per placement.
+        // A completion calls pump() to start the next request if the pool still needs one.
         int missing = PRELOAD - ready.size() - loading.size();
-        // Once the server returns no-fill, retry one request per cooldown, not
-        // a new burst of three. Resume filling all three on successful fill.
-        if (recovering) missing = Math.min(missing, Math.max(0, 1 - loading.size()));
-        for (int i = 0; i < missing; i++) load();
+        if (recovering) missing = Math.min(missing, 1);
+        if (missing > 0 && loading.isEmpty()) load();
     }
 
     private boolean finishPending(AdView ad) {

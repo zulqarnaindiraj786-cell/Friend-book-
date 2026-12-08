@@ -1248,6 +1248,8 @@ public class AdsConfig {
                                                     + (adapter.getAdError()==null ? "OK" : adapter.getAdError().getMessage());
                                         }
                                     }
+                                    Log.e(LOG_TAG, (isFeedPool ? "Feed" : "Reels")
+                                            + " native ad load failed: code=" + code + ", message=" + detail);
                                     onNativeAdFailed(appCtx, code, (isFeedPool ? "Feed: " : "Reels: ") + detail);
                                     // If ad fails, do NOT retry in a loop — record cooldown and let feed/reels show content without ad.
                                     synchronized (AdsConfig.class) {
@@ -1264,6 +1266,8 @@ public class AdsConfig {
             // Let the configured ad units and mediation decide eligibility without rotating keywords.
             adLoader.loadAd(new com.google.android.gms.ads.AdRequest.Builder().build());
         } catch (Throwable t) {
+            Log.e(LOG_TAG, (isFeedPool ? "Feed" : "Reels")
+                    + " native ad request could not start: unit=" + unitId + ", message=" + t.getMessage(), t);
             synchronized (AdsConfig.class) {
                 if (isFeedPool) {
                     feedInFlight = Math.max(0, feedInFlight - 1);

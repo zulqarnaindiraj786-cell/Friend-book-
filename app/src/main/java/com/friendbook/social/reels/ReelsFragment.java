@@ -793,11 +793,12 @@ public class ReelsFragment extends Fragment {
     @Override public void onPause(){
         retireVideoLoad();
         if(reelBanners!=null)reelBanners.setActive(false);
-        if(adapter!=null && pager!=null)adapter.pauseAll(pager);
+        if(adapter!=null && pager!=null)adapter.releaseVisiblePlayers(pager);
         super.onPause();
     }
 
     @Override public void onDestroyView() {
+        if (adapter != null && pager != null) adapter.releaseVisiblePlayers(pager);
         if (reelBanners != null) reelBanners.setActive(false);
         reelBanners = null;
         reelBannerSlot = null;
@@ -1000,6 +1001,17 @@ public class ReelsFragment extends Fragment {
             if (pos < 0 || isNativeAdPosition(pos)) return null;
             int index = reelIndexForPos(pos);
             return (index >= 0 && index < data.size()) ? data.get(index) : null;
+        }
+
+        void releaseVisiblePlayers(ViewPager2 pager) {
+            ReelVideoCache.cancelUpcomingWarm();
+            playingPos = -1;
+            if (pager == null || !(pager.getChildAt(0) instanceof RecyclerView)) return;
+            RecyclerView rv = (RecyclerView) pager.getChildAt(0);
+            for (int i = 0; i < rv.getChildCount(); i++) {
+                RecyclerView.ViewHolder holder = rv.getChildViewHolder(rv.getChildAt(i));
+                if (holder instanceof VH) ((VH) holder).releasePlayer();
+            }
         }
 
         void pauseAll(ViewPager2 pager) {

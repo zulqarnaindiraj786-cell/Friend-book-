@@ -54,6 +54,14 @@ public class App extends Application implements SensorEventListener {
     @Override
     public void onCreate() {
         super.onCreate();
+        if (com.friendbook.social.BuildConfig.DEBUG) {
+            android.os.StrictMode.setThreadPolicy(new android.os.StrictMode.ThreadPolicy.Builder()
+                    .detectDiskReads()
+                    .detectDiskWrites()
+                    .detectNetwork()
+                    .penaltyLog()
+                    .build());
+        }
         instance = this;
         // Remove previously saved local Loop Trace data once, without recording anything new.
         if (!getSharedPreferences("local_loop_trace", MODE_PRIVATE).getAll().isEmpty())

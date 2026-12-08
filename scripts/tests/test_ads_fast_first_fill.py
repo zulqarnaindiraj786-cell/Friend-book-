@@ -48,11 +48,28 @@ class AdsFastFirstFillGuards(unittest.TestCase):
         self.assertIn('ad.setAdSize(bannerSize())', pool)
         self.assertIn('detachedFeed.remove(slot.key)', pool)
         self.assertIn('if (next == null) continue;', pool)
-        self.assertIn('Math.max(0, 1 - loading.size())', pool)
+        self.assertIn('if (missing > 0 && loading.isEmpty()) load();', pool)
         self.assertIn('getGlobalVisibleRect', pool)
         self.assertIn('ConsentManager.canRequestAds(activity)', pool)
         self.assertIn('FEED("ca-app-pub-3387480177023669/8179691467")', pool)
         self.assertIn('REELS("ca-app-pub-3387480177023669/5275819818")', pool)
+
+    def test_native_failures_are_logged_at_error_level_and_update_check_is_deferred(self):
+        ads = (JAVA / 'core/AdsConfig.java').read_text()
+        self.assertIn('native ad load failed: code=', ads)
+        self.assertIn('Log.e(LOG_TAG', ads)
+        self.assertIn('native ad request could not start:', ads)
+        updates = (JAVA / 'core/AppUpdates.java').read_text()
+        self.assertIn('main.postDelayed(delayedCheck, 3_000L)', updates)
+        self.assertIn('public void onPause()', updates)
+
+    def test_debug_build_logs_main_thread_io_violations(self):
+        app = (JAVA / 'App.java').read_text()
+        self.assertIn('BuildConfig.DEBUG', app)
+        self.assertIn('.detectDiskReads()', app)
+        self.assertIn('.detectDiskWrites()', app)
+        self.assertIn('.detectNetwork()', app)
+        self.assertIn('.penaltyLog()', app)
 
     def test_banner_slots_are_separate_from_post_and_reel_controls(self):
         feed = (JAVA / 'post/FeedAdapter.java').read_text()

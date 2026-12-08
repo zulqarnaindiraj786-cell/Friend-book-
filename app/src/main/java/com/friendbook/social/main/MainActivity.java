@@ -745,6 +745,7 @@ public class MainActivity extends Activity {
         permissionHostResumed = false;
         notificationPermissionHandler.removeCallbacks(notificationPermissionPrompt);
         FeedAlgorithm.onAppBackgrounded(this);
+        appUpdates.onPause();
         super.onPause();
     }
 
