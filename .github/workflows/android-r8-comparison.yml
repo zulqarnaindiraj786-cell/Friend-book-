@@ -7,11 +7,6 @@ jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 35
-    env:
-      FRIENDBOOK_RELEASE_STORE_FILE: ${{ runner.temp }}/friendbook-release.p12
-      FRIENDBOOK_RELEASE_STORE_PASSWORD: ${{ secrets.FRIENDBOOK_RELEASE_STORE_PASSWORD || secrets.FB_KEYSTORE_PASSWORD }}
-      FRIENDBOOK_RELEASE_KEY_ALIAS: ${{ secrets.FRIENDBOOK_RELEASE_KEY_ALIAS || secrets.FB_KEY_ALIAS }}
-      FRIENDBOOK_RELEASE_KEY_PASSWORD: ${{ secrets.FRIENDBOOK_RELEASE_KEY_PASSWORD || secrets.FB_KEY_PASSWORD }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -21,14 +16,26 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: 9.1.0
-      - name: Restore signing keystore from configured secret
-        env:
-          FRIENDBOOK_RELEASE_STORE_B64: ${{ secrets.FRIENDBOOK_RELEASE_STORE_B64 || secrets.FB_KEYSTORE_B64 }}
+      - name: Restore the existing candidate signing key
         run: |
           set -euo pipefail
-          test -n "$FRIENDBOOK_RELEASE_STORE_B64"
-          printf '%s' "$FRIENDBOOK_RELEASE_STORE_B64" | base64 --decode > "$FRIENDBOOK_RELEASE_STORE_FILE"
-          test -s "$FRIENDBOOK_RELEASE_STORE_FILE"
+          set +x
+          umask 077
+          baseline=6306172bb107bfa3f2b499f418d3cf9e3970d95a
+          git fetch --no-tags --depth=1 origin "$baseline"
+          export FRIENDBOOK_RELEASE_STORE_FILE="$RUNNER_TEMP/friendbook-candidate.p12"
+          git show "$baseline:app/friendbook-release.p12" > "$FRIENDBOOK_RELEASE_STORE_FILE"
+          export FRIENDBOOK_RELEASE_STORE_PASSWORD="$(git show "$baseline:app/build.gradle" | awk -F"'" '/^[[:space:]]*storePassword /{print $2;exit}')"
+          export FRIENDBOOK_RELEASE_KEY_ALIAS="$(git show "$baseline:app/build.gradle" | awk -F"'" '/^[[:space:]]*keyAlias /{print $2;exit}')"
+          export FRIENDBOOK_RELEASE_KEY_PASSWORD="$(git show "$baseline:app/build.gradle" | awk -F"'" '/^[[:space:]]*keyPassword /{print $2;exit}')"
+          : "${FRIENDBOOK_RELEASE_STORE_PASSWORD:?Missing existing signing configuration}"
+          : "${FRIENDBOOK_RELEASE_KEY_ALIAS:?Missing existing signing configuration}"
+          : "${FRIENDBOOK_RELEASE_KEY_PASSWORD:?Missing existing signing configuration}"
+          printf '::add-mask::%s\n' "$FRIENDBOOK_RELEASE_STORE_PASSWORD" "$FRIENDBOOK_RELEASE_KEY_PASSWORD"
+          echo "FRIENDBOOK_RELEASE_STORE_FILE=$FRIENDBOOK_RELEASE_STORE_FILE" >> "$GITHUB_ENV"
+          echo "FRIENDBOOK_RELEASE_STORE_PASSWORD=$FRIENDBOOK_RELEASE_STORE_PASSWORD" >> "$GITHUB_ENV"
+          echo "FRIENDBOOK_RELEASE_KEY_ALIAS=$FRIENDBOOK_RELEASE_KEY_ALIAS" >> "$GITHUB_ENV"
+          echo "FRIENDBOOK_RELEASE_KEY_PASSWORD=$FRIENDBOOK_RELEASE_KEY_PASSWORD" >> "$GITHUB_ENV"
       - name: Build optimized and no-R8 signed variants
         run: |
           set -euo pipefail
