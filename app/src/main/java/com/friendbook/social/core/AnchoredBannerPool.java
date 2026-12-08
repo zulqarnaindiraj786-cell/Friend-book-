@@ -17,6 +17,8 @@ import com.google.android.gms.ads.LoadAdError;
 import java.util.ArrayDeque;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Set;
+import java.util.LinkedHashSet;
 
 /** Main-thread, screen-owned compact banners. A loaded view belongs to exactly one slot. */
 public final class AnchoredBannerPool {
@@ -67,6 +69,7 @@ public final class AnchoredBannerPool {
     private final Diagnostic diagnostic;
     private final Handler main = new Handler(Looper.getMainLooper());
     private int scheduledLoads;
+    private final Set<Runnable> scheduledLoadCallbacks = new LinkedHashSet<>();
     private final ArrayDeque<CachedBanner> ready = new ArrayDeque<>();
     private final Map<AdView, Runnable> loading = new LinkedHashMap<>();
     private final Map<FrameLayout, Slot> slots = new LinkedHashMap<>();
@@ -99,8 +102,15 @@ public final class AnchoredBannerPool {
         }
         while (!ready.isEmpty()) ready.removeFirst().ad.destroy();
         discardDetached();
+        cancelScheduledLoads();
         cancelPending();
         for (FrameLayout container : new java.util.ArrayList<>(slots.keySet())) clear(container);
+    }
+
+    private void cancelScheduledLoads() {
+        for (Runnable callback : new java.util.ArrayList<>(scheduledLoadCallbacks)) main.removeCallbacks(callback);
+        scheduledLoadCallbacks.clear();
+        scheduledLoads = 0;
     }
 
     private void cancelPending() {
@@ -187,6 +197,7 @@ public final class AnchoredBannerPool {
             }
             while (!ready.isEmpty()) ready.removeFirst().ad.destroy();
             discardDetached();
+            cancelScheduledLoads();
             cancelPending();
             diagnostic.status = !AdsConfig.nativeAdsEnabled() ? "Disabled by ad settings"
                     : !ConsentManager.canRequestAds(activity) ? "Waiting for Google consent"
@@ -262,12 +273,20 @@ public final class AnchoredBannerPool {
         // AdView construction and SDK request startup can contend with input/layout. Let the
         // hosting screen finish its current frame before starting each prefetch request.
         scheduledLoads++;
-        main.postDelayed(this::loadNow, 300L);
+        final Runnable callback = new Runnable() {
+            @Override public void run() {
+                scheduledLoadCallbacks.remove(this);
+                scheduledLoads = Math.max(0, scheduledLoads - 1);
+                if (!active) return;
+                loadNow();
+            }
+        };
+        scheduledLoadCallbacks.add(callback);
+        main.postDelayed(callback, 300L);
     }
 
     private void loadNow() {
-        scheduledLoads = Math.max(0, scheduledLoads - 1);
-        if (activity.isFinishing() || (android.os.Build.VERSION.SDK_INT >= 17 && activity.isDestroyed())) return;
+        if (!active || activity.isFinishing() || (android.os.Build.VERSION.SDK_INT >= 17 && activity.isDestroyed())) return;
         AdView ad = new AdView(activity);
         ad.setAdUnitId(placement.unit);
         ad.setAdSize(bannerSize());

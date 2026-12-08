@@ -58,6 +58,7 @@ public class FullscreenMediaActivity extends Activity {
     private TextView commentBtn;
     private VideoView fullscreenVideo;
     private boolean videoPrepared;
+    private boolean activityResumed;
     private boolean resumeVideoOnForeground = true;
 
     private final FastCache.ReactionObserver reactionObserver = (pid, mine, total) -> {
@@ -98,7 +99,7 @@ public class FullscreenMediaActivity extends Activity {
             vv.setOnPreparedListener(mp -> {
                 videoPrepared = true;
                 mp.setLooping(true);
-                if (resumeVideoOnForeground && !isFinishing()) vv.start();
+                if (activityResumed && resumeVideoOnForeground && !isFinishing()) vv.start();
             });
         } else {
             final ImageView iv = new ImageView(this);
@@ -464,6 +465,7 @@ public class FullscreenMediaActivity extends Activity {
     }
 
     @Override protected void onPause() {
+        activityResumed = false;
         if (fullscreenVideo != null && videoPrepared) {
             try {
                 resumeVideoOnForeground = fullscreenVideo.isPlaying();
@@ -475,6 +477,7 @@ public class FullscreenMediaActivity extends Activity {
 
     @Override protected void onResume() {
         super.onResume();
+        activityResumed = true;
         if (fullscreenVideo != null && videoPrepared && resumeVideoOnForeground) {
             try { fullscreenVideo.start(); } catch (Throwable ignored) { }
         }
