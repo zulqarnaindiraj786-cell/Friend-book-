@@ -36,6 +36,7 @@ import androidx.recyclerview.widget.RecyclerView;
 import androidx.viewpager2.widget.ViewPager2;
 
 import com.friendbook.social.core.AnchoredBannerPool;
+import com.friendbook.social.core.AdsConfig;
 import com.friendbook.social.core.ConsentManager;
 import com.friendbook.social.core.ContentSafetyEngine;
 import com.friendbook.social.core.Fb;
@@ -178,7 +179,7 @@ public class ReelsFragment extends Fragment {
         if (pager.getChildAt(0) instanceof RecyclerView) {
             ((RecyclerView) pager.getChildAt(0)).setItemAnimator(null);
         }
-        adapter = new ReelAdapter(a,()->isResumed() && !isHidden());
+        adapter = new ReelAdapter(a, pager, () -> isResumed() && !isHidden());
         pager.setAdapter(adapter);
         root.addView(pager, new FrameLayout.LayoutParams(-1, -1));
 
@@ -833,6 +834,11 @@ public class ReelsFragment extends Fragment {
     // ================== Reel Adapter ==================
 
     static class ReelAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
+        private static final int VIEW_REEL = 0;
+        private static final int VIEW_NATIVE_AD = 1;
+        private static final int NATIVE_AD_EVERY_REELS = 3;
+        private static final int NATIVE_AD_STEP = NATIVE_AD_EVERY_REELS + 1;
+
         /**
          * Reels this process has already sent a view for. Counting rule (product decision): ONE view
          * per user per Reel, forever - watching it again, looping it or finishing it changes nothing.
@@ -843,12 +849,40 @@ public class ReelsFragment extends Fragment {
                 java.util.Collections.synchronizedSet(new java.util.HashSet<String>());
 
         private final Activity activity;
+        private final ViewPager2 pager;
         private final List<Models.Reel> data = new ArrayList<>();
         private int playingPos = 0;
         private int profileHydrationGeneration;
+        private boolean nativeSlotsEnabled;
 
         private final java.util.function.BooleanSupplier visible;
-        ReelAdapter(Activity a,java.util.function.BooleanSupplier visible) { this.activity = a;this.visible=visible; }
+        private final com.friendbook.social.core.AdsConfig.ChangeListener adsListener = (id, enabled) -> refreshNativeAdSlots();
+        ReelAdapter(Activity a, ViewPager2 pager, java.util.function.BooleanSupplier visible) {
+            this.activity = a;
+            this.pager = pager;
+            this.visible = visible;
+            this.nativeSlotsEnabled = canShowNativeAds();
+        }
+
+        private boolean canShowNativeAds() {
+            return com.friendbook.social.core.AdsConfig.nativeAdsEnabled()
+                    && ConsentManager.canRequestAds(activity);
+        }
+
+        private void refreshNativeAdSlots() {
+            boolean next = canShowNativeAds();
+            if (next == nativeSlotsEnabled) return;
+            int currentPosition = pager != null ? pager.getCurrentItem() : 0;
+            Models.Reel current = reelAtPosition(currentPosition);
+            int currentReelIndex = current != null ? data.indexOf(current) : reelIndexForPos(currentPosition);
+            nativeSlotsEnabled = next;
+            notifyDataSetChanged();
+            if (pager != null && !data.isEmpty()) {
+                currentReelIndex = Math.max(0, Math.min(data.size() - 1, currentReelIndex));
+                pager.setCurrentItem(adapterPositionForReelIndex(currentReelIndex), false);
+            }
+            if (nativeSlotsEnabled) AdsConfig.ensureReelsPoolReplenished(activity);
+        }
 
         List<Models.Reel> rawReels() { return data; }
 
@@ -945,10 +979,27 @@ public class ReelsFragment extends Fragment {
             return true;
         }
 
-        int reelIndexForPos(int pos) { return pos; }
+        int reelIndexForPos(int pos) {
+            if (!nativeSlotsEnabled || pos < 0) return pos;
+            return pos - ((pos + 1) / NATIVE_AD_STEP);
+        }
+
+        private boolean isNativeAdPosition(int pos) {
+            return nativeSlotsEnabled && pos >= 0 && (pos + 1) % NATIVE_AD_STEP == 0
+                    && pos / NATIVE_AD_STEP < data.size() / NATIVE_AD_EVERY_REELS;
+        }
+
+        private int nativeAdOrdinalForPosition(int pos) { return Math.max(0, pos / NATIVE_AD_STEP); }
+
+        private int adapterPositionForReelIndex(int reelIndex) {
+            if (!nativeSlotsEnabled || reelIndex <= 0) return reelIndex;
+            return reelIndex + reelIndex / NATIVE_AD_EVERY_REELS;
+        }
 
         Models.Reel reelAtPosition(int pos) {
-            return (pos >= 0 && pos < data.size()) ? data.get(pos) : null;
+            if (pos < 0 || isNativeAdPosition(pos)) return null;
+            int index = reelIndexForPos(pos);
+            return (index >= 0 && index < data.size()) ? data.get(index) : null;
         }
 
         void pauseAll(ViewPager2 pager) {
@@ -980,18 +1031,27 @@ public class ReelsFragment extends Fragment {
             }
         }
 
-        @Override public int getItemCount() { return data.size(); }
+        @Override public int getItemCount() {
+            return data.size() + (nativeSlotsEnabled ? data.size() / NATIVE_AD_EVERY_REELS : 0);
+        }
 
-        @NonNull
+        @Override public int getItemViewType(int position) {
+            return isNativeAdPosition(position) ? VIEW_NATIVE_AD : VIEW_REEL;
+        }
+
         @Override
         public RecyclerView.ViewHolder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
-            return new VH(activity);
+            return viewType == VIEW_NATIVE_AD ? new NativeAdVH() : new VH(activity);
         }
 
         @Override
         public void onBindViewHolder(@NonNull RecyclerView.ViewHolder h, int position) {
+            if (h instanceof NativeAdVH) {
+                ((NativeAdVH) h).bind(nativeAdOrdinalForPosition(position));
+                return;
+            }
             Models.Reel r = reelAtPosition(position);
-            if (r != null) ((VH) h).bind(r, visible.getAsBoolean() && position == playingPos);
+            if (r != null && h instanceof VH) ((VH) h).bind(r, visible.getAsBoolean() && position == playingPos);
         }
 
         @Override public void onViewAttachedToWindow(@NonNull RecyclerView.ViewHolder h){
@@ -1008,7 +1068,146 @@ public class ReelsFragment extends Fragment {
         @Override
         public void onViewRecycled(@NonNull RecyclerView.ViewHolder h) {
             super.onViewRecycled(h);
-            ((VH) h).releasePlayer();
+            if (h instanceof VH) ((VH) h).releasePlayer();
+            else if (h instanceof NativeAdVH) ((NativeAdVH) h).release();
+        }
+
+        @Override public void onAttachedToRecyclerView(@NonNull RecyclerView recyclerView) {
+            super.onAttachedToRecyclerView(recyclerView);
+            AdsConfig.addPlacementListener(adsListener);
+            refreshNativeAdSlots();
+        }
+
+        @Override public void onDetachedFromRecyclerView(@NonNull RecyclerView recyclerView) {
+            AdsConfig.removePlacementListener(adsListener);
+            super.onDetachedFromRecyclerView(recyclerView);
+        }
+
+        // ================== Native Ad page inserted after every three Reels ==================
+        private final class NativeAdVH extends RecyclerView.ViewHolder {
+            private final com.google.android.gms.ads.nativead.NativeAdView adView;
+            private final android.widget.TextView status;
+            private final android.widget.TextView headline;
+            private final android.widget.TextView body;
+            private final android.widget.TextView advertiser;
+            private final android.widget.TextView store;
+            private final android.widget.TextView price;
+            private final android.widget.TextView badge;
+            private final android.widget.ImageView icon;
+            private final android.widget.RatingBar stars;
+            private final com.google.android.gms.ads.nativead.MediaView media;
+            private final android.widget.Button cta;
+            private int slotOrdinal = -1;
+            private int bindGeneration;
+            private com.google.android.gms.ads.nativead.NativeAd currentAd;
+
+            NativeAdVH() {
+                super(new FrameLayout(activity));
+                FrameLayout root = (FrameLayout) itemView;
+                root.setBackgroundColor(Color.BLACK);
+                status = new android.widget.TextView(activity);
+                status.setTextColor(Color.WHITE);
+                status.setTextSize(15);
+                status.setGravity(Gravity.CENTER);
+                status.setText("Sponsored ad is loading…");
+                root.addView(status, new FrameLayout.LayoutParams(-1, -1));
+                View card = LayoutInflater.from(activity).inflate(
+                        com.friendbook.social.R.layout.native_ad_layout, root, false);
+                adView = (com.google.android.gms.ads.nativead.NativeAdView) card;
+                FrameLayout.LayoutParams cardLp = new FrameLayout.LayoutParams(-1, -2, Gravity.CENTER);
+                root.addView(adView, cardLp);
+                headline = adView.findViewById(com.friendbook.social.R.id.ad_headline);
+                body = adView.findViewById(com.friendbook.social.R.id.ad_body);
+                advertiser = adView.findViewById(com.friendbook.social.R.id.ad_advertiser);
+                store = adView.findViewById(com.friendbook.social.R.id.ad_store);
+                price = adView.findViewById(com.friendbook.social.R.id.ad_price);
+                badge = adView.findViewById(com.friendbook.social.R.id.ad_badge);
+                icon = adView.findViewById(com.friendbook.social.R.id.ad_app_icon);
+                stars = adView.findViewById(com.friendbook.social.R.id.ad_stars);
+                media = adView.findViewById(com.friendbook.social.R.id.ad_media);
+                cta = adView.findViewById(com.friendbook.social.R.id.ad_call_to_action);
+                adView.setHeadlineView(headline);
+                adView.setBodyView(body);
+                adView.setAdvertiserView(advertiser);
+                adView.setStoreView(store);
+                adView.setPriceView(price);
+                adView.setIconView(icon);
+                adView.setStarRatingView(stars);
+                adView.setMediaView(media);
+                adView.setCallToActionView(cta);
+                adView.setVisibility(View.GONE);
+            }
+
+            void bind(int slot) {
+                if (slotOrdinal == slot && (currentAd != null || bindGeneration > 0)) return;
+                release();
+                slotOrdinal = slot;
+                final int generation = ++bindGeneration;
+                status.setText("Sponsored ad is loading…");
+                status.setVisibility(View.VISIBLE);
+                adView.setVisibility(View.GONE);
+                if (!nativeSlotsEnabled || !canShowNativeAds()) {
+                    status.setText("Sponsored ad unavailable right now");
+                    return;
+                }
+                com.google.android.gms.ads.nativead.NativeAd ready = AdsConfig.getOrPollReelsAd(activity, slot);
+                if (ready != null) {
+                    show(ready);
+                    return;
+                }
+                AdsConfig.registerReelsSlotWaiter(slot, ad -> {
+                    if (generation != bindGeneration || slotOrdinal != slot) return;
+                    if (ad == null) {
+                        status.setText("No sponsored ad available yet — swipe for the next Reel");
+                        status.setVisibility(View.VISIBLE);
+                    } else {
+                        show(ad);
+                    }
+                });
+                AdsConfig.ensureReelsPoolReplenished(activity);
+            }
+
+            private void show(com.google.android.gms.ads.nativead.NativeAd ad) {
+                if (ad == null) return;
+                currentAd = ad;
+                headline.setText(ad.getHeadline() != null ? ad.getHeadline() : "Sponsored");
+                body.setText(ad.getBody() != null ? ad.getBody() : "");
+                body.setVisibility(ad.getBody() != null && !ad.getBody().isEmpty() ? View.VISIBLE : View.GONE);
+                advertiser.setText(ad.getAdvertiser() != null ? ad.getAdvertiser() : "");
+                advertiser.setVisibility(ad.getAdvertiser() != null && !ad.getAdvertiser().isEmpty() ? View.VISIBLE : View.GONE);
+                store.setText(ad.getStore() != null ? ad.getStore() : "");
+                store.setVisibility(ad.getStore() != null && !ad.getStore().isEmpty() ? View.VISIBLE : View.GONE);
+                price.setText(ad.getPrice() != null ? ad.getPrice() : "");
+                price.setVisibility(ad.getPrice() != null && !ad.getPrice().isEmpty() ? View.VISIBLE : View.GONE);
+                cta.setText(ad.getCallToAction() != null ? ad.getCallToAction() : "Learn more");
+                cta.setVisibility(ad.getCallToAction() != null && !ad.getCallToAction().isEmpty() ? View.VISIBLE : View.GONE);
+                if (ad.getIcon() != null && ad.getIcon().getDrawable() != null) {
+                    icon.setImageDrawable(ad.getIcon().getDrawable());
+                    icon.setVisibility(View.VISIBLE);
+                } else icon.setVisibility(View.GONE);
+                if (ad.getStarRating() != null) {
+                    stars.setRating(ad.getStarRating().floatValue());
+                    stars.setVisibility(View.VISIBLE);
+                } else stars.setVisibility(View.GONE);
+                if (ad.getMediaContent() != null) {
+                    media.setMediaContent(ad.getMediaContent());
+                    media.setVisibility(View.VISIBLE);
+                } else media.setVisibility(View.GONE);
+                badge.setVisibility(View.VISIBLE);
+                adView.setNativeAd(ad);
+                status.setVisibility(View.GONE);
+                adView.setVisibility(View.VISIBLE);
+            }
+
+            void release() {
+                bindGeneration++;
+                if (slotOrdinal >= 0) {
+                    AdsConfig.registerReelsSlotWaiter(slotOrdinal, null);
+                    if (currentAd != null) AdsConfig.disposeShownSlotAd(activity, slotOrdinal + 10000, currentAd);
+                }
+                currentAd = null;
+                slotOrdinal = -1;
+            }
         }
 
         // ================== Ultra-Fast TextureView + SSD Cache Reel ViewHolder ==================

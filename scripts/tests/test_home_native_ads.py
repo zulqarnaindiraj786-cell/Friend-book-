@@ -4,6 +4,7 @@ import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 ADAPTER = ROOT / "app/src/main/java/com/friendbook/social/post/FeedAdapter.java"
+REELS = ROOT / "app/src/main/java/com/friendbook/social/reels/ReelsFragment.java"
 
 
 class HomeNativeAdsTests(unittest.TestCase):
@@ -18,10 +19,21 @@ class HomeNativeAdsTests(unittest.TestCase):
         self.assertIn("applyAdsConfig(id, enabled);", source)
         self.assertIn("for (PostVH holder : attachedBannerPosts) showFeedBanner(holder);", source)
 
-    def test_home_feed_keeps_more_space_between_native_and_banner_ads(self):
+    def test_native_ads_are_after_three_posts_in_all_feed_variants(self):
         source = ADAPTER.read_text()
-        self.assertIn("nativeAdEveryNPosts() { return feedBanners != null ? 6 : NATIVE_AD_EVERY_N_POSTS; }", source)
+        self.assertIn("private static final int NATIVE_AD_EVERY_N_POSTS = 3;", source)
+        self.assertIn("nativeAdEveryNPosts() { return NATIVE_AD_EVERY_N_POSTS; }", source)
         self.assertIn("int step = nativeAdStep();", source)
+
+    def test_reels_have_native_ad_pages_after_each_three_reels(self):
+        source = REELS.read_text()
+        self.assertIn("private static final int NATIVE_AD_EVERY_REELS = 3;", source)
+        self.assertIn("private static final int NATIVE_AD_STEP = NATIVE_AD_EVERY_REELS + 1;", source)
+        self.assertIn("data.size() / NATIVE_AD_EVERY_REELS", source)
+        self.assertIn("AdsConfig.getOrPollReelsAd(activity, slot)", source)
+        self.assertIn("AdsConfig.registerReelsSlotWaiter(slot, ad ->", source)
+        self.assertIn("AdsConfig.ensureReelsPoolReplenished(activity)", source)
+        self.assertIn("adView.setNativeAd(ad);", source)
 
 
 if __name__ == "__main__":

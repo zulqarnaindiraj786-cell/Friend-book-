@@ -419,7 +419,7 @@ public class FeedAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
 
     // ---- 📢 Google AdMob Feed Native Ad Slots (`ca-app-pub-3387480177023669/4957447582`) ----
     private static final int NATIVE_AD_EVERY_N_POSTS = 3;
-    private int nativeAdEveryNPosts() { return feedBanners != null ? 6 : NATIVE_AD_EVERY_N_POSTS; }
+    private int nativeAdEveryNPosts() { return NATIVE_AD_EVERY_N_POSTS; }
     private int nativeAdStep() { return nativeAdEveryNPosts() + 1; }
 
     private String nativeAdUnitId = com.friendbook.social.core.AdsConfig.feedNativeId();
