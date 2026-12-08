@@ -63,6 +63,11 @@ public class App extends Application implements SensorEventListener {
                     .penaltyLog()
                     .build());
         }
+        // Install before any SDK/cache initialization so even an Application startup
+        // crash leaves a trace for the next launch in the diagnostic build.
+        if (com.friendbook.social.BuildConfig.LOCAL_CRASH_TRACE_ENABLED) {
+            installLocalCrashTraceHandler();
+        }
         instance = this;
         // Retire legacy local loop-trace data off the startup/UI thread.
         STARTUP_IO.execute(() -> {
@@ -78,9 +83,6 @@ public class App extends Application implements SensorEventListener {
         Fb.init(this);
         com.friendbook.social.push.PushManager.init(this);
         com.friendbook.social.core.ConsentManager.ensureInitialized(this);
-        if (com.friendbook.social.BuildConfig.LOCAL_CRASH_TRACE_ENABLED) {
-            installLocalCrashTraceHandler();
-        }
         installCrashReporter();
         // A push or background worker can create the Application without an
         // Activity. Do not start profile listeners here;
@@ -105,10 +107,18 @@ public class App extends Application implements SensorEventListener {
                 if (resumedCount==1) {
                     // Resume lifecycle-owned reads and listeners even after a brief
                     // transition between activities, without polling in background.
-                    com.friendbook.social.d1.documents.ForegroundReadScope.resume();
-                    com.friendbook.social.d1.documents.D1DocumentStore.getInstance().resumeDeferredListeners();
-                    if (android.os.SystemClock.elapsedRealtime()-backgroundSince>=3000L)
-                        com.friendbook.social.d1.documents.D1DocumentStore.getInstance().refreshOnForeground();
+                    try {
+                        com.friendbook.social.d1.documents.ForegroundReadScope.resume();
+                        com.friendbook.social.d1.documents.D1DocumentStore store =
+                                com.friendbook.social.d1.documents.D1DocumentStore.getInstance();
+                        store.resumeDeferredListeners();
+                        if (android.os.SystemClock.elapsedRealtime() - backgroundSince >= 3000L)
+                            store.refreshOnForeground();
+                    } catch (RuntimeException error) {
+                        // Foreground refresh is best-effort; a data refresh must never
+                        // crash the Activity or send the user back to Home.
+                        android.util.Log.e("FriendBookForeground", "Deferred foreground refresh failed", error);
+                    }
                 }
                 com.friendbook.social.core.SoundEffects.warmUp(App.this);
             }
