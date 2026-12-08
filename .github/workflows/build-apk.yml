@@ -46,18 +46,22 @@ jobs:
             echo "::add-mask::$(printenv "$name")"
             printf '%s=%s\n' "$name" "$(printenv "$name")" >> "$GITHUB_ENV"
           done
-      - name: Build original-key release APK only (no tests or AAB)
+      - name: Build original-key release APK and Play Store AAB
         run: |
           set -euo pipefail
           test -s app/google-services.json
           grep -q 'play-services-ads:24.9.0' app/build.gradle
-          gradle :app:assembleRelease --no-daemon --console=plain
+          gradle :app:bundleRelease :app:assembleRelease --no-daemon --console=plain
           test -s app/build/outputs/apk/release/app-release.apk
+          test -s app/build/outputs/bundle/release/app-release.aab
           "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify app/build/outputs/apk/release/app-release.apk
+          jarsigner -verify app/build/outputs/bundle/release/app-release.aab
       - uses: actions/upload-artifact@v4
         with:
-          name: FriendBook-GMA-24.9-original-key-release-APK
-          path: app/build/outputs/apk/release/app-release.apk
+          name: FriendBook-GMA-24.9-original-key-release-APK-and-AAB
+          path: |
+            app/build/outputs/apk/release/app-release.apk
+            app/build/outputs/bundle/release/app-release.aab
           if-no-files-found: error
           retention-days: 30
       - name: Publish direct original-key APK download
@@ -66,7 +70,7 @@ jobs:
         run: |
           set -euo pipefail
           tag="friendbook-gma249-release-${GITHUB_SHA:0:7}"
-          gh release create "$tag" app/build/outputs/apk/release/app-release.apk#FriendBook.apk --target "$GITHUB_SHA" --prerelease --latest=false --title "FriendBook GMA 24.9 release-key APK" --notes "Release-signed APK using original FriendBook key; Google Mobile Ads SDK 24.9.0. No AAB or unit tests in this APK-only job."
+          gh release create "$tag" app/build/outputs/apk/release/app-release.apk#FriendBook.apk app/build/outputs/bundle/release/app-release.aab#FriendBook-PlayStore.aab --target "$GITHUB_SHA" --prerelease --latest=false --title "FriendBook GMA 24.9 original-key release APK + AAB" --notes "Release-signed APK and Play Store AAB using the original FriendBook key; Google Mobile Ads SDK 24.9.0. Package version is read from app/build.gradle."
 
   build:
     if: github.event_name == 'push' && !contains(github.event.head_commit.message, '[no-release]')
