@@ -177,12 +177,12 @@ jobs:
             rm "$JAR.sha512.tmp"
           done
           set +e
-          gradle bundleRelease assembleRelease --console=plain > build-release.log 2>&1
+          gradle testDebugUnitTest bundleRelease assembleRelease --console=plain > build-release.log 2>&1
           RC=$?
           if [ "$RC" != "0" ]; then
             echo "Retrying Gradle build after transient artifact fetch..."
             sleep 5
-            gradle bundleRelease assembleRelease --rerun-tasks --console=plain > build-release.log 2>&1
+            gradle testDebugUnitTest bundleRelease assembleRelease --rerun-tasks --console=plain > build-release.log 2>&1
             RC=$?
           fi
           echo "exit=$RC" >> "$GITHUB_OUTPUT"
