@@ -31,13 +31,17 @@ class AdsKeepAskingGuards(unittest.TestCase):
         absent(self, 'failPendingWaiters', self.ads, 'AdsConfig')
 
     def test_under_filled_pools_are_asked_again_while_the_app_is_open(self):
-        self.assertIn('private static final long POOL_TOP_UP_INTERVAL_MS = 30_000L;', self.ads)
+        self.assertIn('private static final long POOL_TOP_UP_INTERVAL_MS = 60_000L;', self.ads)
         self.assertIn('com.friendbook.social.App.isForeground()', self.ads)
         self.assertIn('public static synchronized void startPoolTopUpTicker(Context context)', self.ads)
         # Foreground only, bounded by the cooldown and the in-flight guard, never a tight loop.
         self.assertIn('poolTopUpRunning = false;', self.ads)
         self.assertIn('MAIN_UI_HANDLER.postDelayed(this, POOL_TOP_UP_INTERVAL_MS);', self.ads)
         self.assertEqual(self.ads.count('startPoolTopUpTicker(appCtx);'), 3)
+        main = (JAVA / 'main/MainActivity.java').read_text()
+        resume = main.split('protected void onResume()', 1)[1].split('protected void onPause()', 1)[0]
+        self.assertIn('AdsConfig.warmUpPools(this);', resume)
+        self.assertIn('if (allowed && nativeAdsEnabled()', self.ads)
 
     def test_repeated_ad_creatives_are_not_permanently_discarded(self):
         # AdMob may legitimately return the same creative text in later requests. The old

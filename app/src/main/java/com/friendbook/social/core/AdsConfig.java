@@ -152,6 +152,10 @@ public class AdsConfig {
     public static void setRemoteAllowed(boolean allowed) {
         remoteAllowed = allowed;
         notifyChange();
+        Context app = cachedAppCtx;
+        if (allowed && nativeAdsEnabled() && app != null && ConsentManager.canRequestAds(app)) {
+            warmUpPools(app);
+        }
     }
 
     public static void recordAdRequest(Context c) {
@@ -267,6 +271,10 @@ public class AdsConfig {
                             reelsNativeUnitId = isRealProductionUnit(rId) ? rId.trim() : REELS_NATIVE_ID;
                             if (en != null) masterSwitchEnabled = en;
                             notifyChange();
+                            Context app = cachedAppCtx;
+                            if (nativeAdsEnabled() && app != null && ConsentManager.canRequestAds(app)) {
+                                warmUpPools(app);
+                            }
                         }
                     });
         } catch (Throwable t) {
@@ -769,12 +777,12 @@ public class AdsConfig {
     }
 
     /**
-     * Foreground pool top-up: while the app is open, an under-filled pool is asked again every 30s.
+     * Foreground pool top-up: while the app is open, an under-filled pool is asked again every 60s.
      * Bounded by design — it respects the no-fill cooldown and the in-flight guard, stops as soon as
      * the app goes to the background, and never runs a tight retry loop. This is what makes an ad
      * appear a few seconds after a cold-start no-fill instead of never.
      */
-    private static final long POOL_TOP_UP_INTERVAL_MS = 30_000L;
+    private static final long POOL_TOP_UP_INTERVAL_MS = 60_000L;
     private static boolean poolTopUpRunning = false;
     private static final Runnable POOL_TOP_UP = new Runnable() {
         @Override
