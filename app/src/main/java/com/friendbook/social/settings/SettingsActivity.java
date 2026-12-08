@@ -902,9 +902,9 @@ public class SettingsActivity extends Activity {
                             recreate();
                         });
             } else if (w == 1) {
-                String[] choices = {"Everyone (direct inbox)", "Friends + message requests", "Friends only", "No one"};
+                String[] choices = {"Everyone (direct inbox)", "Friends direct; everyone else sends a request", "No one"};
                 Ui.choose(this, "Who can message you?", choices, x -> {
-                    String value = x == 0 ? "Everyone" : x == 1 ? "Friends + requests" : x == 2 ? "Friends only" : "No one";
+                    String value = x == 0 ? "Everyone" : x == 1 ? "Friends + requests" : "No one";
                     Prefs.setInboxPrivacy(this, value);
                     patchUser("inboxPrivacy", value);
                     recreate();

@@ -321,7 +321,9 @@ public class ChatActivity extends Activity implements MessagesAdapter.Actions {
                                     Object raw = user == null ? null : user.get("inboxPrivacy");
                                     String privacy = raw instanceof String ? (String) raw : "Friends + requests";
                                     canDirectMessage = "Everyone".equals(privacy);
-                                    requestAllowed = "Friends + requests".equals(privacy);
+                                    // Non-friends may always ask to message unless the recipient chose No one.
+                                    // Legacy "Friends only" settings are treated as friends-direct, strangers-request.
+                                    requestAllowed = !"No one".equals(privacy);
                                     dmPolicyChecked = true;
                                     if (!canDirectMessage && composerRoot != null) {
                                         readOnlyBanner.setText(requestAllowed
