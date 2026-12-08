@@ -36,6 +36,7 @@ import androidx.recyclerview.widget.RecyclerView;
 import androidx.viewpager2.widget.ViewPager2;
 
 import com.friendbook.social.core.AdsConfig;
+import com.friendbook.social.core.AnchoredBannerPool;
 import com.friendbook.social.core.ConsentManager;
 import com.friendbook.social.core.ContentSafetyEngine;
 import com.friendbook.social.core.Fb;
@@ -75,6 +76,18 @@ import java.util.Map;
 public class ReelsFragment extends Fragment {
 
     private ViewPager2 pager;
+    private AnchoredBannerPool reelBanners;
+    private FrameLayout reelBannerSlot;
+
+    private void updateReelBanner() {
+        if (reelBanners == null || pager == null || adapter == null) return;
+        boolean visible = isResumed() && !isHidden();
+        reelBanners.setActive(visible);
+        if (!visible) return;
+        int position = pager.getCurrentItem();
+        Models.Reel reel = adapter.reelAtPosition(position);
+        reelBanners.show(reelBannerSlot, reel == null ? null : position + ":" + reel.id);
+    }
     private ReelAdapter adapter;
     private ListenerRegistration reelsReg, videoPostsReg;
     private DocumentSnapshot reelsCursor, postsCursor;
@@ -335,6 +348,7 @@ public class ReelsFragment extends Fragment {
         pager.registerOnPageChangeCallback(new ViewPager2.OnPageChangeCallback() {
             @Override
             public void onPageSelected(int position) {
+                updateReelBanner();
                 if (adapter.isAdPos(position) || adapter.isAdPos(position + 1) || adapter.isAdPos(position + 2)) {
                     AdsConfig.ensureReelsPoolReplenished(getActivity());
                 }
@@ -353,7 +367,14 @@ public class ReelsFragment extends Fragment {
                 }
             }
         });
-        return root;
+        LinearLayout screen = Ui.col(a);
+        screen.setBackgroundColor(Color.BLACK);
+        screen.addView(root, new LinearLayout.LayoutParams(-1, 0, 1f));
+        reelBannerSlot = new FrameLayout(a);
+        reelBannerSlot.setVisibility(View.GONE);
+        screen.addView(reelBannerSlot, new LinearLayout.LayoutParams(-1, -2));
+        reelBanners = new AnchoredBannerPool(a, AnchoredBannerPool.Placement.REELS);
+        return screen;
     }
 
     /** Advances the friendbook discovery epoch so new/unwatched Reels & fresh Sponsored Ads appear immediately! */
@@ -753,6 +774,7 @@ public class ReelsFragment extends Fragment {
 
     @Override public void onResume(){
         super.onResume();
+        updateReelBanner();
         engagementHandler.removeCallbacks(engagementRefresh);engagementHandler.postDelayed(engagementRefresh,8000L);
         AdsConfig.preloadReelsBatchNow(getActivity(), AdsConfig.AD_POOL_SIZE);
         AdsConfig.setReelsPoolListener(() -> {
@@ -765,11 +787,14 @@ public class ReelsFragment extends Fragment {
             pager.post(()->adapter.playOnly(pager,pager.getCurrentItem()));
         }
     }
-    @Override public void onPause(){engagementHandler.removeCallbacks(engagementRefresh);if(adapter!=null && pager!=null)adapter.pauseAll(pager);super.onPause();}
+    @Override public void onPause(){if(reelBanners!=null)reelBanners.setActive(false);engagementHandler.removeCallbacks(engagementRefresh);if(adapter!=null && pager!=null)adapter.pauseAll(pager);super.onPause();}
+
+    @Override public void onDestroyView(){if(reelBanners!=null)reelBanners.setActive(false);reelBanners=null;reelBannerSlot=null;super.onDestroyView();}
 
     @Override
     public void onHiddenChanged(boolean hidden) {
         super.onHiddenChanged(hidden);
+        updateReelBanner();
         if (adapter == null || pager == null) return;
         if (hidden) {
             adapter.pauseAll(pager);
@@ -905,28 +930,25 @@ public class ReelsFragment extends Fragment {
             return true;
         }
 
-        private boolean lastAdsActive = AdsConfig.nativeAdsEnabled();
+        private int lastReadyAdsCount = AdsConfig.getReadyReelsAdCount();
 
         private boolean adsActive() {
-            // Placement depends on the configured switch, not whether the asynchronous pool
-            // happens to have filled yet. Create ad pages immediately; their holders wait for
-            // real AdMob inventory. Previously an empty pool suppressed every Reel ad position.
-            return AdsConfig.nativeAdsEnabled();
+            // Never reserve a full-screen page unless a real ad is ready. This keeps Reel playback
+            // continuous on no-fill while still inserting placements as soon as inventory arrives.
+            return AdsConfig.nativeAdsEnabled() && AdsConfig.getReadyReelsAdCount() > 0;
         }
 
         void onPoolAdAvailable() {
-            boolean activeNow = AdsConfig.nativeAdsEnabled();
-            if (activeNow != lastAdsActive) {
-                lastAdsActive = activeNow;
+            int readyNow = AdsConfig.nativeAdsEnabled() ? AdsConfig.getReadyReelsAdCount() : 0;
+            if (readyNow != lastReadyAdsCount) {
+                lastReadyAdsCount = readyNow;
                 notifyDataSetChanged();
             }
-            // Pool completion also lets visible waiters bind/render newly arrived real ads;
-            // the cadence positions themselves already exist while the pool is empty.
         }
 
         private int adCount() {
             if (!adsActive() || data.isEmpty()) return 0;
-            return data.size() / REELS_PER_AD;
+            return Math.min(data.size() / REELS_PER_AD, AdsConfig.getReadyReelsAdCount());
         }
 
         boolean isAdPos(int pos) {

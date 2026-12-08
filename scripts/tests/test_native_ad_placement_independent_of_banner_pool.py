@@ -19,17 +19,30 @@ class NativeAdPlacementTests(unittest.TestCase):
         self.assertIn('((slot + 1) % NATIVE_AD_STEP == 0)', source)
         self.assertIn('return adsEnabled', source)
 
-    def test_reels_ad_pages_do_not_depend_on_pool_ready_or_banner_pool(self):
+    def test_original_adaptive_banner_placements_are_preserved(self):
+        banner = (JAVA / 'core/AnchoredBannerPool.java').read_text()
+        self.assertIn('FEED("ca-app-pub-3387480177023669/8179691467")', banner)
+        self.assertIn('REELS("ca-app-pub-3387480177023669/5275819818")', banner)
+        feed = (JAVA / 'post/FeedAdapter.java').read_text()
+        reels = (JAVA / 'reels/ReelsFragment.java').read_text()
+        self.assertIn('AnchoredBannerPool.Placement.FEED', feed)
+        self.assertIn('AnchoredBannerPool.Placement.REELS', reels)
+        self.assertIn('new FeedAdapter(a, this, true)', (JAVA / 'main/HomeFragment.java').read_text())
+
+    def test_reels_insert_only_real_ready_ads_and_keep_reels_on_no_fill(self):
         source = (JAVA / 'reels/ReelsFragment.java').read_text()
+        ads = (JAVA / 'core/AdsConfig.java').read_text()
         self.assertIn('REELS_PER_AD = 3', source)
         self.assertIn('REEL_AD_STEP = REELS_PER_AD + 1', source)
         active = source.split('private boolean adsActive()', 1)[1].split('void onPoolAdAvailable()', 1)[0]
-        self.assertIn('return AdsConfig.nativeAdsEnabled();', active)
-        self.assertNotIn('hasReadyReelsSlotOrPoolAd', active)
-        # Existing pool callback updates switch changes, but does not gate slot creation on fill.
+        self.assertIn('AdsConfig.getReadyReelsAdCount() > 0', active)
+        self.assertIn('Math.min(data.size() / REELS_PER_AD, AdsConfig.getReadyReelsAdCount())', source)
         callback = source.split('void onPoolAdAvailable()', 1)[1].split('private int adCount()', 1)[0]
+        self.assertIn('readyNow != lastReadyAdsCount', callback)
         self.assertIn('notifyDataSetChanged()', callback)
-        self.assertNotIn('hasReadyReelsSlotOrPoolAd', callback)
+        self.assertIn('getReadyReelsAdCount()', ads)
+        # With zero ready ads, adCount() is zero and the full reel data set remains visible.
+        self.assertIn('if (!adsActive() || data.isEmpty()) return 0;', source)
 
 
 if __name__ == '__main__':

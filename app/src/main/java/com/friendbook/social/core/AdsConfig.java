@@ -1062,8 +1062,13 @@ public class AdsConfig {
         }
     }
 
+    /** Number of real, unconsumed Reels ads available for insertion without creating empty pages. */
+    public static synchronized int getReadyReelsAdCount() {
+        return REELS_SLOT_ADS.size() + REELS_POOL.size();
+    }
+
     public static synchronized boolean hasReadyReelsSlotOrPoolAd(int slotOrdinal) {
-        return !REELS_SLOT_ADS.isEmpty() || !REELS_POOL.isEmpty();
+        return REELS_SLOT_ADS.containsKey(slotOrdinal) || !REELS_POOL.isEmpty();
     }
 
     public static synchronized void putReelsSlotAd(int slotOrdinal, com.google.android.gms.ads.nativead.NativeAd ad) {

@@ -78,12 +78,48 @@ public class FeedAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
     /** When >= 0 (in PostDetailActivity for a Sponsored Ad), renders ONLY that 1 real AdVH and ZERO PostVH! */
     public int standaloneAdSlotOrdinal = -1;
 
-    public FeedAdapter(Activity a, Host h) {
+    private final com.friendbook.social.core.AnchoredBannerPool feedBanners;
+    private final java.util.Set<PostVH> attachedBannerPosts = new java.util.LinkedHashSet<>();
+    public void setFeedBannersVisible(boolean visible) {
+        if (feedBanners == null) return;
+        feedBanners.setActive(visible);
+        if (visible) for (PostVH holder : attachedBannerPosts) showFeedBanner(holder);
+    }
+    private void showFeedBanner(PostVH holder) {
+        View anchor = holder.inlineCommentsBox.getVisibility() == View.VISIBLE ? holder.inlineCommentsBox : holder.itemView;
+        feedBanners.show(holder.feedBanner, holder.bannerPostId, anchor);
+    }
+    public void refreshFeedBannerVisibility() {
+        if (feedBanners != null) feedBanners.refreshVisibleSlots();
+    }
+
+    public FeedAdapter(Activity a, Host h) { this(a, h, false); }
+    public FeedAdapter(Activity a, Host h, boolean homeBanners) {
         this.activity = a;
         this.host = h;
+        feedBanners = homeBanners ? new com.friendbook.social.core.AnchoredBannerPool(a,
+                com.friendbook.social.core.AnchoredBannerPool.Placement.FEED) : null;
         setHasStableIds(true);
         com.friendbook.social.core.AdsConfig.preloadFeedBatchNow(a, com.friendbook.social.core.AdsConfig.AD_POOL_SIZE);
         com.friendbook.social.core.AdsConfig.warmUpPools(a);
+    }
+
+    @Override public void onViewAttachedToWindow(@NonNull RecyclerView.ViewHolder holder) {
+        super.onViewAttachedToWindow(holder);
+        if (feedBanners != null && holder instanceof PostVH) {
+            PostVH post = (PostVH) holder;
+            attachedBannerPosts.add(post);
+            showFeedBanner(post);
+            post.itemView.post(this::refreshFeedBannerVisibility);
+        }
+    }
+    @Override public void onViewDetachedFromWindow(@NonNull RecyclerView.ViewHolder holder) {
+        if (feedBanners != null && holder instanceof PostVH) {
+            PostVH post = (PostVH) holder;
+            attachedBannerPosts.remove(post);
+            feedBanners.detach(post.feedBanner);
+        }
+        super.onViewDetachedFromWindow(holder);
     }
 
     @Override
@@ -550,8 +586,11 @@ public class FeedAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
                 return;
             }
             try {
-                bindPost((PostVH) h, posts.get(idx));
-                bindFirstPostDiscoverySection(activity, (PostVH) h, idx);
+                PostVH holder = (PostVH) h;
+                holder.bannerPostId = posts.get(idx).id;
+                bindPost(holder, posts.get(idx));
+                if (feedBanners != null && attachedBannerPosts.contains(holder)) showFeedBanner(holder);
+                bindFirstPostDiscoverySection(activity, holder, idx);
             } catch (Throwable t) {
                 android.util.Log.e("HomeFeed", "bindPost failed for "
                         + (idx < posts.size() ? String.valueOf(posts.get(idx).id) : idx) + ": " + t);
@@ -2767,6 +2806,8 @@ public class FeedAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
         String boundPhotoUrl;
         View.OnTouchListener photoTouchListener;
         FrameLayout mediaWrap;
+        final FrameLayout feedBanner;
+        String bannerPostId;
         ListenerRegistration reactReg;
 
         PostVH(Context c) {
@@ -3034,6 +3075,10 @@ public class FeedAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
             inlineCommentsBox.addView(inlineQuickRow);
 
             card.addView(inlineCommentsBox, new LinearLayout.LayoutParams(-1, -2));
+
+            feedBanner = new FrameLayout(c);
+            feedBanner.setVisibility(View.GONE);
+            card.addView(feedBanner, new LinearLayout.LayoutParams(-1, -2));
 
             // friendbook gap between posts
             View gap = new View(c);

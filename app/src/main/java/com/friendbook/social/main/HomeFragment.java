@@ -127,7 +127,7 @@ public class HomeFragment extends Fragment implements FeedAdapter.Host {
         rv.setItemAnimator(null); // zero jank / zero blink on realtime updates
         rv.setItemViewCacheSize(24);
         rv.getRecycledViewPool().setMaxRecycledViews(1, 30);
-        adapter = new FeedAdapter(a, this);
+        adapter = new FeedAdapter(a, this, true);
         rv.setAdapter(adapter);
         rv.addOnScrollListener(new RecyclerView.OnScrollListener() {
             @Override public void onScrolled(RecyclerView view,int dx,int dy) {
@@ -252,6 +252,7 @@ public class HomeFragment extends Fragment implements FeedAdapter.Host {
     @Override
     public void onHiddenChanged(boolean hidden) {
         super.onHiddenChanged(hidden);
+        if (adapter != null) adapter.setFeedBannersVisible(!hidden && isResumed());
         if (!hidden && adapter != null) {
             adapter.refreshSponsoredAds();
         }
@@ -481,6 +482,7 @@ public class HomeFragment extends Fragment implements FeedAdapter.Host {
     @Override
     public void onStart() {
         super.onStart();
+        if (adapter != null) adapter.setFeedBannersVisible(!isHidden());
         FastCache.addReactionObserver(reactionObserver);
         startFriendsListener();
         loadPymk();
@@ -504,6 +506,7 @@ public class HomeFragment extends Fragment implements FeedAdapter.Host {
 
     @Override
     public void onStop() {
+        if (adapter != null) adapter.setFeedBannersVisible(false);
         super.onStop();
         engagementHandler.removeCallbacks(engagementRefresh);
         FastCache.removeReactionObserver(reactionObserver);
