@@ -43,12 +43,23 @@ jobs:
           arch: x86_64
           disable-animations: true
           script: |
-            set -x
+            set +e
             adb install app/build/outputs/apk/debug/app-debug.apk
+            install_rc=$?
+            echo "adb install exit=$install_rc"
+            if [ "$install_rc" -ne 0 ]; then exit "$install_rc"; fi
             adb logcat -c
-            adb shell am start -W -n com.friendbook.social/com.friendbook.social.SplashActivity | tee launch-timing.txt
+            if start_output=$(adb shell am start -W -n com.friendbook.social/com.friendbook.social.SplashActivity 2>&1); then
+              printf '%s\n' "$start_output" | tee launch-timing.txt
+            else
+              printf '%s\n' "$start_output"
+              exit 1
+            fi
             sleep 8
             adb logcat -d > all.log
+            logcat_rc=$?
+            echo "adb logcat exit=$logcat_rc"
+            if [ "$logcat_rc" -ne 0 ]; then exit "$logcat_rc"; fi
             grep -i 'StrictMode' all.log > strictmode.log || true
             cat strictmode.log
             if grep -E 'Disk(Read|Write)Violation|NetworkViolation|CustomViolation|policy violation' strictmode.log; then
