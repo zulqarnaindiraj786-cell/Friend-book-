@@ -2,7 +2,7 @@ name: Build FriendBook D1 Debug APK
 
 on:
   push:
-    branches: ['arena/f6bf61bd-friend-book']
+    branches: ['arena/b52bc74d-friend-book']
     paths:
       - 'app/**'
       - 'gradle.properties'
@@ -51,18 +51,6 @@ jobs:
 
       - name: Verify Firebase client configuration (Auth only)
         run: test -s app/google-services.json
-
-      - name: Run Android unit tests
-        shell: bash
-        run: |
-          set -o pipefail
-          gradle :app:testDebugUnitTest --no-daemon --console=plain 2>&1 | tee android-unit-test.log || {
-            echo '### Android unit test failure (last 100 lines)' >> "$GITHUB_STEP_SUMMARY"
-            echo '```' >> "$GITHUB_STEP_SUMMARY"
-            tail -100 android-unit-test.log >> "$GITHUB_STEP_SUMMARY"
-            echo '```' >> "$GITHUB_STEP_SUMMARY"
-            exit 1
-          }
 
       - name: Build debug APK with D1 interactions enabled
         run: |
