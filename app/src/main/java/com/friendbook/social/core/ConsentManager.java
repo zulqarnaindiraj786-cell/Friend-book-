@@ -102,6 +102,17 @@ public final class ConsentManager {
         }
     }
 
+    /** True when UMP permits ad requests under the current user's consent state. */
+    public static boolean canRequestAds(Context context) {
+        if (context == null) return false;
+        try {
+            return UserMessagingPlatform.getConsentInformation(context).canRequestAds();
+        } catch (Throwable t) {
+            Log.w(AdsConfig.LOG_TAG, "UMP request eligibility unavailable: " + t.getMessage());
+            return false;
+        }
+    }
+
     /** Returns true if EEA/UK GDPR privacy options entry point should be shown in Settings. */
     public static boolean isPrivacyOptionsRequired(Context context) {
         if (context == null) return false;
