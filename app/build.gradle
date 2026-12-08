@@ -17,8 +17,8 @@ android {
         buildConfigField 'String', 'CLOUDFLARE_API_URL', '"https://rough-firefly-dd7b.zulqarnaindiraj786.workers.dev"'
         minSdk 24
         targetSdk 36
-        versionCode 189
-        versionName '2.10.47'
+        versionCode 190
+        versionName '2.10.48'
         ndk {
             debugSymbolLevel 'FULL'
         }
@@ -100,7 +100,6 @@ gradle.taskGraph.whenReady { graph ->
 }
 
 dependencies {
-    implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2'
     implementation "androidx.media3:media3-transformer:1.5.1"
     implementation "androidx.media3:media3-effect:1.5.1"
     implementation 'com.google.android.play:app-update:2.1.0'
@@ -124,7 +123,7 @@ dependencies {
     implementation 'androidx.browser:browser:1.8.0'
 
     // 📢 Google AdMob Production Ads SDK + UMP GDPR Consent SDK
-    implementation 'com.google.android.gms:play-services-ads:24.9.0'
+    implementation 'com.google.android.gms:play-services-ads:22.5.0'
     // Placement mappings stay in AdMob; use the adapter from the GMA 22.x generation.
     implementation 'com.google.android.ump:user-messaging-platform:3.2.0'
 
