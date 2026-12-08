@@ -36,7 +36,7 @@ jobs:
           node-version: '22'
 
       - name: Guard message badge and read-state separation
-        run: python3 -m unittest discover -s scripts/tests -p 'test_*.py'
+        run: python3 -m unittest discover -s scripts/tests -p 'test_*.py' -v
 
       - name: Exercise 5000 virtual pagination sessions (model only, no production traffic)
         run: python3 scripts/loadtest/paging_model.py
