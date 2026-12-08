@@ -1,0 +1,45 @@
+name: FriendBook optimized APK
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 9.1.0
+      - name: Restore existing candidate signing key
+        run: |
+          set -euo pipefail
+          set +x
+          umask 077
+          baseline=6306172bb107bfa3f2b499f418d3cf9e3970d95a
+          git fetch --no-tags --depth=1 origin "$baseline"
+          export FRIENDBOOK_RELEASE_STORE_FILE="$RUNNER_TEMP/friendbook-candidate.p12"
+          git show "$baseline:app/friendbook-release.p12" > "$FRIENDBOOK_RELEASE_STORE_FILE"
+          export FRIENDBOOK_RELEASE_STORE_PASSWORD="$(git show "$baseline:app/build.gradle" | awk -F"'" '/^[[:space:]]*storePassword /{print $2;exit}')"
+          export FRIENDBOOK_RELEASE_KEY_ALIAS="$(git show "$baseline:app/build.gradle" | awk -F"'" '/^[[:space:]]*keyAlias /{print $2;exit}')"
+          export FRIENDBOOK_RELEASE_KEY_PASSWORD="$(git show "$baseline:app/build.gradle" | awk -F"'" '/^[[:space:]]*keyPassword /{print $2;exit}')"
+          printf '::add-mask::%s\n' "$FRIENDBOOK_RELEASE_STORE_PASSWORD" "$FRIENDBOOK_RELEASE_KEY_PASSWORD"
+          for name in FRIENDBOOK_RELEASE_STORE_FILE FRIENDBOOK_RELEASE_STORE_PASSWORD FRIENDBOOK_RELEASE_KEY_ALIAS FRIENDBOOK_RELEASE_KEY_PASSWORD; do
+            printf '%s=%s\n' "$name" "$(printenv "$name")" >> "$GITHUB_ENV"
+          done
+      - name: Build and verify optimized APK
+        run: |
+          set -euo pipefail
+          gradle :app:assembleRelease --no-daemon --console=plain
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify app/build/outputs/apk/release/app-release.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FriendBook-2.10.47-optimized-APK
+          path: app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error
+          retention-days: 30
