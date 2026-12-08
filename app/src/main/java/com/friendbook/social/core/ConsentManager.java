@@ -66,8 +66,9 @@ public final class ConsentManager {
         if (activity == null || activity.isFinishing()) return;
         final Context appCtx = activity.getApplicationContext();
 
-        // Always ensure MobileAds SDK is initialized so real ad requests are never blocked
-        initializeMobileAdsOnce(appCtx, onAdsReady);
+        // SDK initialization is independent from consent resolution; do not run the screen's
+        // ad-ready callback until the UMP flow below has completed.
+        initializeMobileAdsOnce(appCtx, null);
 
         try {
             ConsentRequestParameters params = new ConsentRequestParameters.Builder()
@@ -88,18 +89,36 @@ public final class ConsentManager {
                                                 + loadAndShowError.getErrorCode() + " msg="
                                                 + loadAndShowError.getMessage());
                                     }
-                                    AdsConfig.notifyChange();
-                                    if (onAdsReady != null) onAdsReady.run();
+                                    finishConsentFlow(activity, onAdsReady);
                                 }
                         );
                     },
-                    requestConsentError -> Log.w(AdsConfig.LOG_TAG, "UMP consent update notice: code="
-                            + requestConsentError.getErrorCode() + " msg="
-                            + requestConsentError.getMessage())
+                    requestConsentError -> {
+                        Log.w(AdsConfig.LOG_TAG, "UMP consent update notice: code="
+                                + requestConsentError.getErrorCode() + " msg="
+                                + requestConsentError.getMessage());
+                        finishConsentFlow(activity, onAdsReady);
+                    }
             );
         } catch (Throwable t) {
             Log.w(AdsConfig.LOG_TAG, "UMP check skipped: " + t.getMessage());
+            finishConsentFlow(activity, onAdsReady);
         }
+    }
+
+    private static void finishConsentFlow(final Activity activity, final Runnable onAdsReady) {
+        if (activity == null) return;
+        MAIN_HANDLER.post(() -> {
+            if (!activity.isFinishing() && canRequestAds(activity)) {
+                preloadAdPools(activity.getApplicationContext());
+            } else {
+                Log.i(AdsConfig.LOG_TAG, "UMP does not currently permit ad requests; native ads remain idle");
+            }
+            AdsConfig.notifyChange();
+            if (onAdsReady != null && !activity.isFinishing()) {
+                try { onAdsReady.run(); } catch (Throwable ignored) { }
+            }
+        });
     }
 
     /** True when UMP permits ad requests under the current user's consent state. */
@@ -246,8 +265,8 @@ public final class ConsentManager {
         MAIN_HANDLER.post(() -> {
             if (sdkInitCompleted.get()) {
                 flushSdkReadyCallbacks();
-                preloadAdPools(appCtx);
             } else {
+                // Wait for UMP eligibility before requesting any native or banner ad.
                 scheduleBootPreload(appCtx);
             }
             for (Runnable r : toRun) {
@@ -274,7 +293,7 @@ public final class ConsentManager {
             // stranded, then boot the pools.
             if (sdkInitCompleted.compareAndSet(false, true)) {
                 flushSdkReadyCallbacks();
-                preloadAdPools(appCtx);
+                // No ad requests here: consent form/update must first resolve UMP eligibility.
             }
         }, SDK_BOOT_PRELOAD_FALLBACK_MS);
     }

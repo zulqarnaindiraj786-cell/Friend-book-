@@ -707,7 +707,7 @@ public class AdsConfig {
 
     /** Preloads both 5-Ad Feed and 5-Ad Reels pools in the background so slots render in 0ms without blocking scroll. */
     public static synchronized void warmUpPools(final Context context) {
-        if (context == null || !nativeAdsEnabled()) return;
+        if (context == null || !nativeAdsEnabled() || !ConsentManager.canRequestAds(context)) return;
         final Context appCtx = context.getApplicationContext();
         cachedAppCtx = appCtx;
         preloadFeedBatchNow(appCtx, AD_POOL_SIZE);
@@ -720,7 +720,7 @@ public class AdsConfig {
      * Never blocks feed scrolling and never retries in a loop on failure.
      */
     public static void preloadFeedBatchNow(final Context context, final int count) {
-        if (context == null || !nativeAdsEnabled()) return;
+        if (context == null || !nativeAdsEnabled() || !ConsentManager.canRequestAds(context)) return;
         final Context appCtx = context.getApplicationContext();
         cachedAppCtx = appCtx;
         MAIN_UI_HANDLER.post(() -> ConsentManager.runWhenInitialized(appCtx, () -> {
@@ -747,7 +747,7 @@ public class AdsConfig {
      * Never blocks Reels scrolling and never retries in a loop on failure.
      */
     public static void preloadReelsBatchNow(final Context context, final int count) {
-        if (context == null || !nativeAdsEnabled()) return;
+        if (context == null || !nativeAdsEnabled() || !ConsentManager.canRequestAds(context)) return;
         final Context appCtx = context.getApplicationContext();
         cachedAppCtx = appCtx;
         MAIN_UI_HANDLER.post(() -> ConsentManager.runWhenInitialized(appCtx, () -> {
@@ -1168,6 +1168,15 @@ public class AdsConfig {
             final String unitId,
             final boolean isFeedPool,
             final int batchCount) {
+        // UMP eligibility gates native requests too. Banners and native ads share consent rules,
+        // while retaining their independent placements and loading pools.
+        if (!nativeAdsEnabled() || !ConsentManager.canRequestAds(appCtx)) {
+            synchronized (AdsConfig.class) {
+                if (isFeedPool) feedInFlight = 0;
+                else reelsInFlight = 0;
+            }
+            return;
+        }
         if (!ConsentManager.isAdsSdkInitialized()) {
             // Never fire the first request into a half-booted SDK: it queues (or returns a
             // cold-start no-fill) and the pool then sits in the failure cooldown — the main reason
@@ -1211,6 +1220,12 @@ public class AdsConfig {
                                     }
                                     onNativeAdLoaded(appCtx);
                                     nativeAd.setOnPaidEventListener(adValue -> recordPaidEvent(appCtx, adValue));
+                                }
+                                // Consent can change while a request is in flight. Never surface a
+                                // response after UMP eligibility or the native-ads switch is revoked.
+                                if (!nativeAdsEnabled() || !ConsentManager.canRequestAds(appCtx)) {
+                                    try { nativeAd.destroy(); } catch (Throwable ignored) { }
+                                    return;
                                 }
                                 if (isFeedPool) {
                                     dispatchNextFeedWaiterIfPossible(nativeAd);

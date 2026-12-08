@@ -19,11 +19,20 @@ class NativeAdPlacementTests(unittest.TestCase):
         self.assertIn('((slot + 1) % NATIVE_AD_STEP == 0)', source)
         self.assertIn('return adsEnabled', source)
 
-    def test_native_pool_uses_direct_sdk_path_while_banner_consent_logic_stays_separate(self):
+    def test_native_pool_requests_are_ump_gated_and_warm_after_consent(self):
         ads = (JAVA / 'core/AdsConfig.java').read_text()
         self.assertIn('preloadBatchIntoPool(appCtx, feedNativeId(), true, 1);', ads)
         self.assertIn('preloadBatchIntoPool(appCtx, reelsNativeId(), false, 1);', ads)
-        self.assertNotIn('ConsentManager.canRequestAds(context)', ads)
+        self.assertIn('!ConsentManager.canRequestAds(context)', ads)
+        self.assertIn('!ConsentManager.canRequestAds(appCtx)', ads)
+        consent = (JAVA / 'core/ConsentManager.java').read_text()
+        self.assertIn('finishConsentFlow(activity, onAdsReady)', consent)
+        self.assertIn('initializeMobileAdsOnce(appCtx, null)', consent)
+        self.assertIn('preloadAdPools(activity.getApplicationContext())', consent)
+        self.assertIn('AdsConfig.warmUpPools(appCtx)', consent)
+        main = (JAVA / 'main/MainActivity.java').read_text()
+        self.assertNotIn('AdsConfig.preloadFeedBatchNow(this, AdsConfig.AD_POOL_SIZE);',
+                         main.split('ConsentManager.gatherConsentAndInitAds(this', 1)[0])
         banner = (JAVA / 'core/AnchoredBannerPool.java').read_text()
         self.assertIn('ConsentManager.canRequestAds(activity)', banner)
 

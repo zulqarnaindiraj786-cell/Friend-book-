@@ -206,8 +206,8 @@ public class MainActivity extends Activity {
         select(TAB_HOME);
         refreshLiteUi();
 
-        // 6. Gather UMP GDPR Consent & Initialize Google Mobile Ads SDK — immediately preload 5 Feed Ads on app open!
-        AdsConfig.preloadFeedBatchNow(this, AdsConfig.AD_POOL_SIZE);
+        // 6. Gather UMP GDPR Consent & initialize Mobile Ads. Native requests start only
+        // after UMP confirms that this user may receive ads.
         ConsentManager.gatherConsentAndInitAds(this, () -> {
             AdsConfig.preloadFeedBatchNow(this, AdsConfig.AD_POOL_SIZE);
             if (tabFragments[TAB_HOME] instanceof HomeFragment) {
