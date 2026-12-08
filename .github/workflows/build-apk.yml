@@ -28,27 +28,45 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.11.1'
-      - name: Build debug APK only (no unit tests, AAB or release signing)
+      - name: Restore original FriendBook release key securely
+        shell: bash
+        run: |
+          set -euo pipefail
+          set +x
+          umask 077
+          key_commit=6306172bb107bfa3f2b499f418d3cf9e3970d95a
+          git fetch --no-tags --depth=1 origin "$key_commit"
+          export FRIENDBOOK_RELEASE_STORE_FILE="$RUNNER_TEMP/friendbook-release.p12"
+          git show "$key_commit:app/friendbook-release.p12" > "$FRIENDBOOK_RELEASE_STORE_FILE"
+          export FRIENDBOOK_RELEASE_STORE_PASSWORD="$(git show "$key_commit:app/build.gradle" | grep -m1 '^[[:space:]]*storePassword ' | cut -d "'" -f2)"
+          export FRIENDBOOK_RELEASE_KEY_ALIAS="$(git show "$key_commit:app/build.gradle" | grep -m1 '^[[:space:]]*keyAlias ' | cut -d "'" -f2)"
+          export FRIENDBOOK_RELEASE_KEY_PASSWORD="$(git show "$key_commit:app/build.gradle" | grep -m1 '^[[:space:]]*keyPassword ' | cut -d "'" -f2)"
+          test -s "$FRIENDBOOK_RELEASE_STORE_FILE"
+          for name in FRIENDBOOK_RELEASE_STORE_FILE FRIENDBOOK_RELEASE_STORE_PASSWORD FRIENDBOOK_RELEASE_KEY_ALIAS FRIENDBOOK_RELEASE_KEY_PASSWORD; do
+            echo "::add-mask::$(printenv "$name")"
+            printf '%s=%s\n' "$name" "$(printenv "$name")" >> "$GITHUB_ENV"
+          done
+      - name: Build original-key release APK only (no tests or AAB)
         run: |
           set -euo pipefail
           test -s app/google-services.json
           grep -q 'play-services-ads:24.9.0' app/build.gradle
-          gradle :app:assembleDebug --no-daemon --console=plain
-          test -s app/build/outputs/apk/debug/app-debug.apk
-          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify app/build/outputs/apk/debug/app-debug.apk
+          gradle :app:assembleRelease --no-daemon --console=plain
+          test -s app/build/outputs/apk/release/app-release.apk
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify app/build/outputs/apk/release/app-release.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: FriendBook-GMA-24.9-debug-APK
-          path: app/build/outputs/apk/debug/app-debug.apk
+          name: FriendBook-GMA-24.9-original-key-release-APK
+          path: app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
           retention-days: 30
-      - name: Publish direct APK download
+      - name: Publish direct original-key APK download
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          tag="friendbook-gma249-debug-${GITHUB_SHA:0:7}"
-          gh release create "$tag" app/build/outputs/apk/debug/app-debug.apk#FriendBook.apk --target "$GITHUB_SHA" --prerelease --latest=false --title "FriendBook GMA 24.9 debug APK" --notes "Debug-signed APK built with Google Mobile Ads SDK 24.9.0; not Play-release signed."
+          tag="friendbook-gma249-release-${GITHUB_SHA:0:7}"
+          gh release create "$tag" app/build/outputs/apk/release/app-release.apk#FriendBook.apk --target "$GITHUB_SHA" --prerelease --latest=false --title "FriendBook GMA 24.9 release-key APK" --notes "Release-signed APK using original FriendBook key; Google Mobile Ads SDK 24.9.0. No AAB or unit tests in this APK-only job."
 
   build:
     if: github.event_name == 'push' && !contains(github.event.head_commit.message, '[no-release]')
