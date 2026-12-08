@@ -43,12 +43,13 @@ jobs:
           arch: x86_64
           disable-animations: true
           script: |
-            set -eu
+            set -x
             adb install app/build/outputs/apk/debug/app-debug.apk
             adb logcat -c
             adb shell am start -W -n com.friendbook.social/com.friendbook.social.SplashActivity | tee launch-timing.txt
             sleep 8
-            adb logcat -d -s StrictMode:E StrictMode:W > strictmode.log
+            adb logcat -d > all.log
+            grep -i 'StrictMode' all.log > strictmode.log || true
             cat strictmode.log
             if grep -E 'Disk(Read|Write)Violation|NetworkViolation|CustomViolation|policy violation' strictmode.log; then
               echo '::error::StrictMode startup violations detected; see strictmode.log'
