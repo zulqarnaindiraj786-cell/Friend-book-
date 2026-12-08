@@ -134,17 +134,6 @@ service cloud.firestore {
       allow delete: if signedIn();
     }
 
-    // ---- first-contact message requests ----
-    match /message_requests/{requestId} {
-      allow read: if signedIn() && (resource.data.fromUid == request.auth.uid || resource.data.toUid == request.auth.uid);
-      allow create: if signedIn() && request.resource.data.fromUid == request.auth.uid
-        && request.resource.data.toUid is string && request.resource.data.toUid != request.auth.uid
-        && request.resource.data.status == 'pending';
-      allow update: if signedIn() && resource.data.toUid == request.auth.uid
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'updatedAtMs']);
-      allow delete: if signedIn() && (resource.data.fromUid == request.auth.uid || resource.data.toUid == request.auth.uid);
-    }
-
     // ---- chats + messages (incl. voice notes & message reactions) ----
     match /chats/{chatId} {
       allow read: if signedIn();
