@@ -29,6 +29,8 @@ public class App extends Application implements SensorEventListener {
     private volatile int resumedCount = 0;
     private long backgroundSince = -5000L;
     private final Handler timeHandler = new Handler(Looper.getMainLooper());
+    private static final java.util.concurrent.ExecutorService STARTUP_IO =
+            java.util.concurrent.Executors.newSingleThreadExecutor(r -> new Thread(r, "friendbook-startup-io"));
     private final Runnable timeTick = new Runnable() {
         @Override
         public void run() {
@@ -56,16 +58,20 @@ public class App extends Application implements SensorEventListener {
         super.onCreate();
         if (com.friendbook.social.BuildConfig.DEBUG) {
             android.os.StrictMode.setThreadPolicy(new android.os.StrictMode.ThreadPolicy.Builder()
-                    .detectDiskReads()
-                    .detectDiskWrites()
-                    .detectNetwork()
+                    .detectAll()
                     .penaltyLog()
                     .build());
         }
         instance = this;
-        // Remove previously saved local Loop Trace data once, without recording anything new.
-        if (!getSharedPreferences("local_loop_trace", MODE_PRIVATE).getAll().isEmpty())
-            deleteSharedPreferences("local_loop_trace");
+        // Retire legacy local loop-trace data off the startup/UI thread.
+        STARTUP_IO.execute(() -> {
+            try {
+                if (!getSharedPreferences("local_loop_trace", MODE_PRIVATE).getAll().isEmpty())
+                    deleteSharedPreferences("local_loop_trace");
+            } catch (RuntimeException error) {
+                android.util.Log.w("FriendBookStartup", "Legacy local trace cleanup skipped", error);
+            }
+        });
         com.friendbook.social.core.SoundEffects.warmUp(this);
         com.friendbook.social.core.FastCache.init(this);
         Fb.init(this);

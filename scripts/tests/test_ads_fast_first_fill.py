@@ -66,9 +66,8 @@ class AdsFastFirstFillGuards(unittest.TestCase):
     def test_debug_build_logs_main_thread_io_violations(self):
         app = (JAVA / 'App.java').read_text()
         self.assertIn('BuildConfig.DEBUG', app)
-        self.assertIn('.detectDiskReads()', app)
-        self.assertIn('.detectDiskWrites()', app)
-        self.assertIn('.detectNetwork()', app)
+        self.assertIn('.detectAll()', app)
+        self.assertIn('STARTUP_IO.execute(() ->', app)
         self.assertIn('.penaltyLog()', app)
 
     def test_banner_slots_are_separate_from_post_and_reel_controls(self):
