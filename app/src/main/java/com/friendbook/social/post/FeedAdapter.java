@@ -122,13 +122,12 @@ public class FeedAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
 
     @Override public void onAttachedToRecyclerView(@NonNull RecyclerView recyclerView) {
         super.onAttachedToRecyclerView(recyclerView);
-        if (feedBanners == null) {
-            com.friendbook.social.core.AdsConfig.addPlacementListener(nativePlacementListener);
-            recyclerView.post(() -> {
-                if (recyclerView.getAdapter() == this) nativePlacementListener.onAdsConfigChanged(
-                        com.friendbook.social.core.AdsConfig.feedNativeId(), com.friendbook.social.core.AdsConfig.nativeAdsEnabled());
-            });
-        }
+        // Native ads and anchored banners are independent placements; home feeds use both.
+        com.friendbook.social.core.AdsConfig.addPlacementListener(nativePlacementListener);
+        recyclerView.post(() -> {
+            if (recyclerView.getAdapter() == this) nativePlacementListener.onAdsConfigChanged(
+                    com.friendbook.social.core.AdsConfig.feedNativeId(), com.friendbook.social.core.AdsConfig.nativeAdsEnabled());
+        });
     }
 
     @Override public void onDetachedFromRecyclerView(@NonNull RecyclerView recyclerView) {
@@ -146,7 +145,8 @@ public class FeedAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
                 com.friendbook.social.core.AnchoredBannerPool.Placement.FEED) : null;
         adsEnabled = adsEnabled && com.friendbook.social.core.ConsentManager.canRequestAds(a);
         setHasStableIds(true);
-        if (!homeBanners) com.friendbook.social.core.AdsConfig.preloadFeedBatchNow(a, com.friendbook.social.core.AdsConfig.AD_POOL_SIZE);
+        // Preload native ads even on the home feed, where banner placements are also enabled.
+        com.friendbook.social.core.AdsConfig.preloadFeedBatchNow(a, com.friendbook.social.core.AdsConfig.AD_POOL_SIZE);
     }
 
     @Override
@@ -157,7 +157,7 @@ public class FeedAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
         if (isAdSlot(slot)) {
             int adSlotOrdinal = standaloneAdSlotOrdinal >= 0
                     ? standaloneAdSlotOrdinal
-                    : Math.max(0, slot / NATIVE_AD_STEP);
+                    : Math.max(0, slot / nativeAdStep());
             return -1000L - adSlotOrdinal;
         }
         int idx = postIndexForSlot(slot);
@@ -277,8 +277,9 @@ public class FeedAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
 
     /** Exact adapter slot (excluding header) for a post index, accounting for Feed Native Ads. */
     private int slotForPostIndex(int postIdx) {
-        if (!adsActive() || posts.size() < NATIVE_AD_EVERY_N_POSTS) return postIdx;
-        return postIdx + (postIdx / NATIVE_AD_EVERY_N_POSTS);
+        int every = nativeAdEveryNPosts();
+        if (!adsActive() || posts.size() < every) return postIdx;
+        return postIdx + (postIdx / every);
     }
 
     /** ⚡ 0.0ms optimistic reaction refresh for a single post slot (payload-only — ZERO height/scroll jump!). */
@@ -418,18 +419,18 @@ public class FeedAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
 
     // ---- 📢 Google AdMob Feed Native Ad Slots (`ca-app-pub-3387480177023669/4957447582`) ----
     private static final int NATIVE_AD_EVERY_N_POSTS = 3;
-    private static final int NATIVE_AD_STEP = NATIVE_AD_EVERY_N_POSTS + 1; // 3 posts + 1 Native Ad = 4
+    private int nativeAdEveryNPosts() { return feedBanners != null ? 6 : NATIVE_AD_EVERY_N_POSTS; }
+    private int nativeAdStep() { return nativeAdEveryNPosts() + 1; }
 
     private String nativeAdUnitId = com.friendbook.social.core.AdsConfig.feedNativeId();
     private boolean adsEnabled = com.friendbook.social.core.AdsConfig.nativeAdsEnabled();
 
     public void setAdsConfig(String id, boolean enabled) {
-        if (feedBanners != null) {
-            for (PostVH holder : attachedBannerPosts) showFeedBanner(holder);
-            return;
-        }
         nativeAllowedByHost = enabled;
         applyAdsConfig(id, enabled);
+        if (feedBanners != null) {
+            for (PostVH holder : attachedBannerPosts) showFeedBanner(holder);
+        }
     }
 
     private void applyAdsConfig(String id, boolean enabled) {
@@ -468,28 +469,31 @@ public class FeedAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
     }
 
     private boolean adsActive() {
-        return feedBanners == null && adsEnabled
-                && nativeAdUnitId != null
-                && !nativeAdUnitId.isEmpty();
+        return adsEnabled && nativeAdUnitId != null && !nativeAdUnitId.isEmpty();
     }
 
     private int adCount() {
         if (standaloneAdSlotOrdinal >= 0) return 1;
-        if (!adsActive() || posts.size() < NATIVE_AD_EVERY_N_POSTS) return 0;
-        return posts.size() / NATIVE_AD_EVERY_N_POSTS;
+        int every = nativeAdEveryNPosts();
+        if (!adsActive() || posts.size() < every) return 0;
+        return posts.size() / every;
     }
 
-    /** Does this feed slot (after the header) hold a Native Ad (after every 3 posts)? */
+    /** Does this feed slot (after the header) hold a spaced Native Ad? */
     private boolean isAdSlot(int slot) {
         if (standaloneAdSlotOrdinal >= 0) return slot == 0;
-        if (!adsActive() || posts.size() < NATIVE_AD_EVERY_N_POSTS) return false;
-        return ((slot + 1) % NATIVE_AD_STEP == 0)
-                && ((slot / NATIVE_AD_STEP) < adCount());
+        int every = nativeAdEveryNPosts();
+        int step = nativeAdStep();
+        if (!adsActive() || posts.size() < every) return false;
+        return ((slot + 1) % step == 0)
+                && ((slot / step) < adCount());
     }
 
     private int postIndexForSlot(int slot) {
-        if (!adsActive() || posts.size() < NATIVE_AD_EVERY_N_POSTS) return slot;
-        return slot - ((slot + 1) / NATIVE_AD_STEP);
+        int every = nativeAdEveryNPosts();
+        int step = nativeAdStep();
+        if (!adsActive() || posts.size() < every) return slot;
+        return slot - ((slot + 1) / step);
     }
 
     private int slotCount() {
@@ -506,7 +510,7 @@ public class FeedAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
         if (isAdSlot(slot)) {
             int adSlotOrdinal = standaloneAdSlotOrdinal >= 0
                     ? standaloneAdSlotOrdinal
-                    : Math.max(0, slot / NATIVE_AD_STEP);
+                    : Math.max(0, slot / nativeAdStep());
             return VT_AD + (adSlotOrdinal % 16);
         }
         return VT_POST;
@@ -662,7 +666,7 @@ public class FeedAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
         } else if (h instanceof AdVH) {
             int adSlotOrdinal = standaloneAdSlotOrdinal >= 0
                     ? standaloneAdSlotOrdinal
-                    : Math.max(0, (position - offset()) / NATIVE_AD_STEP);
+                    : Math.max(0, (position - offset()) / nativeAdStep());
             ((AdVH) h).loadFreshFeedNativeAd(nativeAdUnitId, adSlotOrdinal, standaloneAdSlotOrdinal >= 0);
         } else {
             // Guard: realtime list swaps between measure & bind must not crash the feed.
