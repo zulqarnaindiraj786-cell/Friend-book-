@@ -93,12 +93,20 @@ public final class ConsentManager {
                                 }
                         );
                     },
-                    requestConsentError -> Log.w(AdsConfig.LOG_TAG, "UMP consent update notice: code="
-                            + requestConsentError.getErrorCode() + " msg="
-                            + requestConsentError.getMessage())
+                    requestConsentError -> {
+                        Log.w(AdsConfig.LOG_TAG, "UMP consent update notice: code="
+                                + requestConsentError.getErrorCode() + " msg="
+                                + requestConsentError.getMessage());
+                        AdsConfig.notifyChange();
+                        // A failed refresh may still leave a valid prior consent decision cached.
+                        // Let the caller retry pool fill; AdsConfig independently checks canRequestAds().
+                        if (onAdsReady != null) onAdsReady.run();
+                    }
             );
         } catch (Throwable t) {
             Log.w(AdsConfig.LOG_TAG, "UMP check skipped: " + t.getMessage());
+            AdsConfig.notifyChange();
+            if (onAdsReady != null) onAdsReady.run();
         }
     }
 
