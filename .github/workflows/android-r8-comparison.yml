@@ -2,7 +2,7 @@ name: FriendBook R8 comparison builds
 on:
   workflow_dispatch:
 permissions:
-  contents: read
+  contents: write
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -50,3 +50,15 @@ jobs:
             app/build/outputs/bundle/releaseUnminified/app-releaseUnminified.aab
           if-no-files-found: error
           retention-days: 30
+      - name: Publish direct APK download (prerelease)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          version=$(sed -nE "s/^[[:space:]]*versionName '([^']+)'.*/\1/p" app/build.gradle | head -1)
+          test -n "$version"
+          tag="friendbook-${version}-apk-${GITHUB_SHA:0:7}"
+          gh release create "$tag" app/build/outputs/apk/release/app-release.apk#FriendBook.apk \
+            --target "$GITHUB_SHA" --prerelease --latest=false \
+            --title "FriendBook ${version} direct APK test candidate" \
+            --notes "Signed optimized APK for owner-requested testing. This is a prerelease candidate, not a production release."
