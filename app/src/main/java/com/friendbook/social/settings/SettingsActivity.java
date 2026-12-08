@@ -891,6 +891,7 @@ public class SettingsActivity extends Activity {
                 ? me.emailPrivacy : "Only me";
         String[] opts = {
                 "👥 Who can send friend requests: " + Prefs.friendRequestPrivacy(this),
+                "✉️ Who can message you: " + Prefs.inboxPrivacy(this),
                 "📋 Who can see your friends list: " + (me != null ? me.friendsListPrivacy : "Public"),
                 "📧 Who can see your email & phone: " + curEmailPriv};
         Ui.choose(this, "How people find & contact you", opts, w -> {
@@ -901,6 +902,14 @@ public class SettingsActivity extends Activity {
                             recreate();
                         });
             } else if (w == 1) {
+                String[] choices = {"Everyone (direct inbox)", "Friends + message requests", "Friends only", "No one"};
+                Ui.choose(this, "Who can message you?", choices, x -> {
+                    String value = x == 0 ? "Everyone" : x == 1 ? "Friends + requests" : x == 2 ? "Friends only" : "No one";
+                    Prefs.setInboxPrivacy(this, value);
+                    patchUser("inboxPrivacy", value);
+                    recreate();
+                });
+            } else if (w == 2) {
                 String[] p = {"Public", "Friends", "Only me"};
                 Ui.choose(this, "Who can see your friends list?", p, x -> {
                     patchUser("friendsListPrivacy", p[x]);

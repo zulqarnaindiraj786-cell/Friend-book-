@@ -105,6 +105,19 @@ public final class Mentions {
         }
         return text;
     }
+    /** Deliver in-app mention notifications to explicitly selected people (bulk mentions use their own fanout). */
+    public static void notifySelected(List<Map<String,Object>> mentions, String contentId) {
+        String actor = Fb.uid();
+        if (actor == null || mentions == null) return;
+        Set<String> sent = new HashSet<>();
+        for (Map<String,Object> mention : mentions) {
+            Object value = mention.get("uid");
+            if (!(value instanceof String)) continue;
+            String target = (String) value;
+            if (target.isEmpty() || target.startsWith("bulk:") || actor.equals(target) || !sent.add(target)) continue;
+            Notify.send(target, "mention", Fb.myName() + " mentioned you in a comment", contentId);
+        }
+    }
     public static boolean hasBulk(List<Map<String,Object>> mentions) {
         if(mentions==null) return false;
         for(Map<String,Object> m:mentions) if("bulk:followers".equals(m.get("uid")) || "bulk:highlight".equals(m.get("uid"))) return true;

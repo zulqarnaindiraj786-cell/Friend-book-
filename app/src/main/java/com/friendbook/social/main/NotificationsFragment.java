@@ -230,7 +230,8 @@ public class NotificationsFragment extends Fragment {
             case "reel_like":
             case "story_reaction": return com.friendbook.social.core.Prefs.notifLikes(a);
             case "comment":
-            case "comment_reply": return com.friendbook.social.core.Prefs.notifComments(a);
+            case "comment_reply":
+            case "reply": return com.friendbook.social.core.Prefs.notifComments(a);
             case "friend_request":
             case "friend_accept": return com.friendbook.social.core.Prefs.notifRequests(a);
             case "message": return com.friendbook.social.core.Prefs.notifMessages(a);
@@ -261,6 +262,9 @@ public class NotificationsFragment extends Fragment {
         switch (n.type == null ? "" : n.type) {
             case "friend_request":
                 if (a instanceof MainActivity) ((MainActivity) a).select(MainActivity.TAB_FRIENDS);
+                break;
+            case "message_request":
+                startActivity(new Intent(a, com.friendbook.social.chat.MessageRequestsActivity.class));
                 break;
             case "group_invite":
             case "group":

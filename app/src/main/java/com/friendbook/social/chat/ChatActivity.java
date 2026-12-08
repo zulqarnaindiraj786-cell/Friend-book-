@@ -61,6 +61,7 @@ public class ChatActivity extends Activity implements MessagesAdapter.Actions {
     private final PendingMessages pendingMessages = new PendingMessages();
 
     private String peerId, peerName = "", peerPhoto = "", chatId;
+    private boolean dmPolicyChecked, isFriend, requestAllowed, canDirectMessage;
     private boolean isGroupChat = false;
     private boolean isTeamChat = false;
     private Models.ChatRoom groupRoom;
@@ -296,6 +297,63 @@ public class ChatActivity extends Activity implements MessagesAdapter.Actions {
         }
         if (prefill != null && !prefill.isEmpty()) input.setText(prefill);
         setContentView(root);
+        if (!isGroupChat && !isTeamChat) resolveDmPolicy();
+    }
+
+    private void resolveDmPolicy() {
+        final String me = Fb.uid();
+        if (me == null || peerId == null) return;
+        java.util.List<java.util.List<String>> pairs = java.util.Arrays.asList(
+                java.util.Arrays.asList(me, peerId), java.util.Arrays.asList(peerId, me));
+        Fb.db().collection("friends").whereIn("participants", pairs).limit(1).get()
+                .addOnSuccessListener(friendDocs -> {
+                    if (isFinishing() || !me.equals(Fb.uid())) return;
+                    isFriend = friendDocs != null && !friendDocs.isEmpty();
+                    if (isFriend) { dmPolicyChecked = true; canDirectMessage = true; return; }
+                    Fb.db().collection("chats").document(chatId).get().addOnSuccessListener(room -> {
+                        if (isFinishing() || !me.equals(Fb.uid())) return;
+                        if (room != null && room.exists() && Boolean.TRUE.equals(room.get("messageRequestAccepted"))) {
+                            dmPolicyChecked = true; canDirectMessage = true; return;
+                        }
+                        Fb.db().collection("users").document(me.equals(peerId) ? me : peerId).get()
+                                .addOnSuccessListener(user -> {
+                                    if (isFinishing() || !me.equals(Fb.uid())) return;
+                                    Object raw = user == null ? null : user.get("inboxPrivacy");
+                                    String privacy = raw instanceof String ? (String) raw : "Friends + requests";
+                                    canDirectMessage = "Everyone".equals(privacy);
+                                    requestAllowed = "Friends + requests".equals(privacy);
+                                    dmPolicyChecked = true;
+                                    if (!canDirectMessage && composerRoot != null) {
+                                        readOnlyBanner.setText(requestAllowed
+                                                ? "📩 Not friends yet — your first message will go to Message Requests."
+                                                : "🔒 This person only accepts messages from friends.");
+                                        readOnlyBanner.setVisibility(View.VISIBLE);
+                                    }
+                                }).addOnFailureListener(e -> { dmPolicyChecked = true; canDirectMessage = false; });
+                    }).addOnFailureListener(e -> { dmPolicyChecked = true; canDirectMessage = false; });
+                }).addOnFailureListener(e -> { dmPolicyChecked = true; canDirectMessage = false; });
+    }
+
+    private boolean routeFirstContact(String text, String type, String imageUrl) {
+        if (isGroupChat || isTeamChat) return false;
+        if (!dmPolicyChecked) { Ui.toast(this, "Checking message privacy… please try again."); return true; }
+        if (isFriend || canDirectMessage) return false;
+        if (!requestAllowed) { Ui.toast(this, "This person only accepts messages from friends."); return true; }
+        String me = Fb.uid();
+        if (me == null || peerId == null) return true;
+        Map<String,Object> request = Fb.map("fromUid", me, "toUid", peerId,
+                "fromUserName", Fb.myName(), "fromUserPhotoUrl", Fb.myPhoto(),
+                "message", text == null ? "" : text, "messageType", type == null ? "text" : type,
+                "imageUrl", imageUrl == null ? "" : imageUrl, "status", "pending",
+                "createdAt", FieldValue.serverTimestamp(), "updatedAtMs", System.currentTimeMillis());
+        Fb.db().collection("message_requests").add(request).addOnSuccessListener(ref -> {
+            if (me.equals(Fb.uid())) {
+                com.friendbook.social.core.Notify.send(peerId, "message_request", "sent you a message request", null);
+                Ui.toast(this, "Message request sent. They must accept before chat starts.");
+                finish();
+            }
+        }).addOnFailureListener(e -> Ui.toast(this, "Could not send message request. Try again."));
+        return true;
     }
 
     private ImageView buildHeaderActionIcon(int drawableRes, int tintColor, int boxDp, int padDp) {
@@ -823,6 +881,7 @@ public class ChatActivity extends Activity implements MessagesAdapter.Actions {
     }
 
     private void sendVoice(String url, int durSec) {
+        if (routeFirstContact("Voice message", "voice", url)) return;
         String me = Fb.uid();
         if (me == null) return;
         long now = System.currentTimeMillis();
@@ -918,6 +977,7 @@ public class ChatActivity extends Activity implements MessagesAdapter.Actions {
     }
 
     private void sendSticker(String emoji) {
+        if (routeFirstContact(emoji, "sticker", null)) return;
         String me = Fb.uid();
         if (me == null) return;
         long now = System.currentTimeMillis();
@@ -966,6 +1026,7 @@ public class ChatActivity extends Activity implements MessagesAdapter.Actions {
         final String finalText = rawOverride != null ? rawOverride
                 : (text != null && !text.isEmpty()) ? text : null;
         if (finalText == null && imageUrl == null) return;
+        if (routeFirstContact(finalText == null ? "Photo" : finalText, imageUrl == null ? "text" : "image", imageUrl)) return;
         String me = Fb.uid();
         if (me == null) return;
         if (finalText != null) {

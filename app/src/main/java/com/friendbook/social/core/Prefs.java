@@ -115,6 +115,8 @@ public class Prefs {
 
     public static String friendRequestPrivacy(Context c) { return p(c).getString("reqPrivacy", "Everyone"); }
     public static void setFriendRequestPrivacy(Context c, String v) { p(c).edit().putString("reqPrivacy", v).apply(); }
+    public static String inboxPrivacy(Context c) { return p(c).getString("inboxPrivacy", "Friends + requests"); }
+    public static void setInboxPrivacy(Context c, String v) { p(c).edit().putString("inboxPrivacy", v).apply(); }
 
     // ---- reaction count preferences (friendbook Reaction Preferences) ----
     public static boolean hideOtherReactions(Context c) { return p(c).getBoolean("hideOtherReact", false); }

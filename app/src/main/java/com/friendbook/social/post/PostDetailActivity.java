@@ -449,6 +449,7 @@ public class PostDetailActivity extends Activity implements FeedAdapter.Host, Co
         Models.Comment local = CommentsEngine.sendComment("posts", postId, postId, text, mediaUrl, parentId, mentions,
                 (ok, errMsg) -> {
                     if (ok) {
+                        com.friendbook.social.core.Mentions.notifySelected(mentions, postId);
                         if (post != null && !me.equals(post.authorId)) {
                             Notify.send(post.authorId, "comment",
                                     Fb.myName() + " commented on your post", postId);

@@ -266,6 +266,7 @@ public class ReelCommentsActivity extends Activity implements CommentsAdapter.Ho
         Models.Comment local = CommentsEngine.sendComment(collection, reelId, commentsKey, text, "", parentId, mentions,
                 (ok, errMsg) -> {
                     if (ok) {
+                        com.friendbook.social.core.Mentions.notifySelected(mentions, reelId);
                         if (author != null && !me.equals(author)) {
                             Notify.send(author, "reel_comment", Fb.myName() + " commented on your reel", reelId);
                         }

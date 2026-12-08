@@ -114,6 +114,12 @@ public class ConversationsActivity extends Activity {
         Ui.pad(newChatBtn, 11, 6, 11, 6);
         newChatBtn.setOnClickListener(v -> startActivity(new Intent(this, NewChatActivity.class)));
         bar.addView(newChatBtn);
+        TextView requestsBtn = Ui.roundChip(this, "📩 Requests", Ui.inputBg(this), Ui.txt(this), 11.5f);
+        Ui.pad(requestsBtn, 9, 6, 9, 6);
+        requestsBtn.setOnClickListener(v -> startActivity(new Intent(this, MessageRequestsActivity.class)));
+        LinearLayout.LayoutParams requestsLp = new LinearLayout.LayoutParams(-2, -2);
+        requestsLp.leftMargin = Ui.dp(this, 5);
+        bar.addView(requestsBtn, requestsLp);
         root.addView(bar);
 
         // Search + Inbox/Archived tabs

@@ -86,6 +86,7 @@
             android:windowSoftInputMode="adjustResize" />
         <activity android:name="com.friendbook.social.friends.FollowListActivity" android:screenOrientation="portrait" />
 
+        <activity android:name="com.friendbook.social.chat.MessageRequestsActivity" android:screenOrientation="portrait" android:exported="false" />
         <activity android:name="com.friendbook.social.chat.ConversationsActivity" android:screenOrientation="portrait"
             android:windowSoftInputMode="adjustResize" />
         <activity android:name="com.friendbook.social.chat.NewChatActivity" android:screenOrientation="portrait"
