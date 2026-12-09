@@ -44,10 +44,25 @@ function legacyBindings(resource,blocked) {
   const id=resource.slice(resource.indexOf('/')+1);
   return [id,id,resource,JSON.stringify(blocked||[]),resource];
 }
+const LEGACY_COUNT_TTL_MS=60_000, LEGACY_COUNT_LIMIT=500;
+const legacyCountCaches=new WeakMap();
 export async function legacyCommentCount(db,resource,blocked=[]) {
+  // Legacy rows are effectively archival. Cache the indexed count briefly so a
+  // feed of many posts does not repeatedly spend D1 reads counting the same set.
+  let cache=legacyCountCaches.get(db);
+  if(!cache){cache=new Map();legacyCountCaches.set(db,cache);}
+  const key=resource+'|'+JSON.stringify([...(blocked||[])].sort()),now=Date.now();
+  const cached=cache.get(key);
+  if(cached && cached.expiresAt>now)return cached.count;
   const row=await db.prepare(`SELECT COUNT(*) AS n FROM friendbook_cf_documents a WHERE ${legacyWhere}`)
     .bind(...legacyBindings(resource,blocked)).first();
-  return Number(row?.n)||0;
+  const count=Number(row?.n)||0;
+  if(cache.size>=LEGACY_COUNT_LIMIT){
+    for(const [cacheKey,value] of cache)if(value.expiresAt<=now)cache.delete(cacheKey);
+    while(cache.size>=LEGACY_COUNT_LIMIT)cache.delete(cache.keys().next().value);
+  }
+  cache.set(key,{count,expiresAt:now+LEGACY_COUNT_TTL_MS});
+  return count;
 }
 function legacyComment(row, uid, resource) {
   const doc=toPlainDocument(row.document_json,row.doc_id),postId=resource.slice(resource.indexOf('/')+1);
@@ -172,12 +187,16 @@ export async function commentsAPI(request, db, identity, resource, data, context
     }
     let before=[Number.MAX_SAFE_INTEGER,''];const cursor=url.searchParams.get('before');
     if(cursor!==null){try{if(cursor.length>512)throw Error();before=JSON.parse(atob(cursor));if(!Array.isArray(before)||before.length!==2||!Number.isSafeInteger(before[0])||before[0]<0||!validId(before[1]))throw Error();}catch{return reply({error:'Invalid cursor'},400);}}
-    const [page,old,pinned]=await Promise.all([
+    const [page,pinned]=await Promise.all([
       db.prepare(commentSelect+` WHERE c.resource=? AND COALESCE(d.removed,0)=0 AND c.uid NOT IN (SELECT value FROM json_each(?))
         AND (c.created_at<? OR (c.created_at=? AND c.id<?)) ORDER BY c.created_at DESC,c.id DESC LIMIT 20`).bind(uid,resource,JSON.stringify(context.blocked||[]),before[0],before[0],before[1]).all(),
-      legacyPage(db,resource,uid,context.blocked||[],before),pin(),
+      pin(),
     ]);
     const current=page.results.map(row=>normalized(row,uid));
+    // Legacy Firestore-shaped comments require a compatibility scan. Avoid that
+    // unindexed scan on the hot path when canonical storage already fills a page;
+    // sparse pages still merge legacy data so older installations remain readable.
+    const old=current.length<20?await legacyPage(db,resource,uid,context.blocked||[],before):[];
     const merged=[...current,...old].sort((a,b)=>(b.createdAt||0)-(a.createdAt||0) || (a.id<b.id?1:a.id>b.id?-1:0));
     const comments=merged.slice(0,20);
     const last=comments.at(-1);

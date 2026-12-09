@@ -92,7 +92,10 @@ export async function interactions(request, env, identity, match, authorize = au
         .bind(identity.uid, resource, JSON.stringify(context.blocked || [])).first();
       const typesList = JSON.parse(combined?.types_json || '[]');
       const previewRows = JSON.parse(combined?.preview_json || '[]');
-      const legacyPreview = await legacyPage(db,resource,identity.uid,context.blocked||[],[Number.MAX_SAFE_INTEGER,'']);
+      // The canonical preview query is indexed. Only scan archived documents
+      // when canonical storage cannot supply the full two-comment preview.
+      const legacyPreview = previewRows.length<2
+        ? await legacyPage(db,resource,identity.uid,context.blocked||[],[Number.MAX_SAFE_INTEGER,'']) : [];
       const preview = [...previewRows.map(row => normalized(row, identity.uid)), ...legacyPreview]
         .sort((a,b)=>(b.createdAt||0)-(a.createdAt||0) || (a.id<b.id?1:a.id>b.id?-1:0)).slice(0,2);
       const payload = {

@@ -103,7 +103,8 @@ public class ReelsFragment extends Fragment {
         @Override public void run() {
             if (!isResumed()) return;
             if (!isHidden() && adapter!=null && pager!=null) adapter.refreshVisibleEngagement(pager);
-            engagementHandler.postDelayed(this, 8000L);
+            // Engagement is user-visible but not real-time; reduce repeat D1 reads while swiping.
+            engagementHandler.postDelayed(this, 30000L);
         }
     };
     private int watchdogGen;
@@ -775,7 +776,7 @@ public class ReelsFragment extends Fragment {
     @Override public void onResume(){
         super.onResume();
         updateReelBanner();
-        engagementHandler.removeCallbacks(engagementRefresh);engagementHandler.postDelayed(engagementRefresh,8000L);
+        engagementHandler.removeCallbacks(engagementRefresh);engagementHandler.postDelayed(engagementRefresh,30000L);
         AdsConfig.preloadReelsBatchNow(getActivity(), AdsConfig.AD_POOL_SIZE);
         AdsConfig.setReelsPoolListener(() -> {
             if (adapter != null && pager != null) {

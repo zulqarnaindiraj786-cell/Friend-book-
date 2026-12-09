@@ -14,7 +14,8 @@ public final class D1Reactions {
  private static String actor;
  private static final android.util.LruCache<String,JSONObject> CACHE=new android.util.LruCache<>(512);
  private static final android.util.LruCache<String,Long> FETCHED_AT=new android.util.LruCache<>(512);
- private static final long REFRESH_MS=8000;
+ // Avoid refetching the same feed card on rapid recycle/scroll; mutations invalidate immediately.
+ private static final long REFRESH_MS=30000;
  private static final android.util.LruCache<String,java.lang.ref.WeakReference<Models.Post>> POSTS=new android.util.LruCache<>(512);
  private static final Set<String> LOADING=new HashSet<>(),FAILED=new HashSet<>(),WRITING=new HashSet<>();
  private static final Map<String,Integer> GENERATION=new HashMap<>();

@@ -72,7 +72,8 @@ public class CommentsEngine {
         private final Runnable d1Poll=new Runnable(){@Override public void run(){
             if(!active())return;
             if(!loading)d1Page(true,true);
-            d1PollHandler.postDelayed(this,8000);
+            // D1 has no push listener; poll sparingly to avoid burning request/read quota.
+            d1PollHandler.postDelayed(this,30000);
         }};
         private void d1Page(boolean first){d1Page(first,false);}
         private void d1Page(boolean first,boolean background){
@@ -146,7 +147,7 @@ public class CommentsEngine {
         if(d1(collection)){
             handle.d1Mode=true;handle.collection=collection;handle.docId=docId;handle.key=queryKey;
             D1_HANDLES.add(handle);handle.add(()->D1_HANDLES.remove(handle));handle.d1Page(true);
-            handle.d1PollHandler.postDelayed(handle.d1Poll,8000);return handle;
+            handle.d1PollHandler.postDelayed(handle.d1Poll,30000);return handle;
         }
         DocumentReference parent=Fb.db().collection(collection).document(docId);
         handle.query=parent.collection("comments").orderBy("createdAt",com.friendbook.social.d1.documents.Query.Direction.DESCENDING);
