@@ -137,7 +137,10 @@ public class FeedAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
         if (idx >= 0 && idx < posts.size()) {
             Models.Post p = posts.get(idx);
             if (p != null && p.id != null && !p.id.isEmpty()) {
-                return (((long) p.id.hashCode()) << 20) ^ idx;
+                // Stable identity must not depend on the post's current adapter index. Feed updates
+                // can insert/reorder rows while a user is reading; index-based IDs make RecyclerView
+                // lose the visible anchor and jump back to the first post.
+                return stablePostItemId(p.id);
             }
         }
         return position;
@@ -346,6 +349,16 @@ public class FeedAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
     // ---- 📢 Google AdMob Feed Native Ad Slots (`ca-app-pub-3387480177023669/4957447582`) ----
     private static final int NATIVE_AD_EVERY_N_POSTS = 3;
     private static final int NATIVE_AD_STEP = NATIVE_AD_EVERY_N_POSTS + 1; // 3 posts + 1 Native Ad = 4
+
+    private static long stablePostItemId(String id) {
+        long hash = 0xcbf29ce484222325L;
+        for (int i = 0; i < id.length(); i++) {
+            hash ^= id.charAt(i);
+            hash *= 0x100000001b3L;
+        }
+        // Keep post IDs positive; headers, ads and footer use reserved negative IDs.
+        return (hash & Long.MAX_VALUE) | 1L;
+    }
 
     private String nativeAdUnitId = com.friendbook.social.core.AdsConfig.feedNativeId();
     private boolean adsEnabled = com.friendbook.social.core.AdsConfig.nativeAdsEnabled();

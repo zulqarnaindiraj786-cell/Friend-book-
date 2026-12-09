@@ -78,11 +78,6 @@ public class HomeFragment extends Fragment implements FeedAdapter.Host {
     private int feedGeneration;
     private long lastFeedFetch;
     private final android.os.Handler engagementHandler=new android.os.Handler(android.os.Looper.getMainLooper());
-    private final Runnable engagementRefresh=new Runnable(){@Override public void run(){
-        if(!isAdded())return;
-        if(isVisible() && adapter!=null && rv!=null)adapter.refreshVisibleEngagement(rv);
-        engagementHandler.postDelayed(this,8000);
-    }};
     private String feedAccount;
     private Query feedQuery, storyQuery;
     private DocumentSnapshot storyCursor;
@@ -459,6 +454,32 @@ public class HomeFragment extends Fragment implements FeedAdapter.Host {
         return sc;
     }
 
+    /** Keep the visible post and its pixel offset anchored when a snapshot changes feed order. */
+    private void setPostsPreservingViewport(List<Models.Post> next) {
+        if (adapter == null) return;
+        if (rv == null || !(rv.getLayoutManager() instanceof LinearLayoutManager)) {
+            adapter.setPosts(next);
+            return;
+        }
+        LinearLayoutManager manager = (LinearLayoutManager) rv.getLayoutManager();
+        int anchorPosition = manager.findFirstVisibleItemPosition();
+        View anchor = anchorPosition == RecyclerView.NO_POSITION ? null : manager.findViewByPosition(anchorPosition);
+        long anchorId = anchorPosition == RecyclerView.NO_POSITION ? RecyclerView.NO_ID : adapter.getItemId(anchorPosition);
+        int top = anchor == null ? 0 : anchor.getTop();
+        adapter.setPosts(next);
+        if (anchorId == RecyclerView.NO_ID) return;
+        rv.post(() -> {
+            if (rv == null || adapter == null || !(rv.getLayoutManager() instanceof LinearLayoutManager)) return;
+            int restored = RecyclerView.NO_POSITION;
+            for (int i = 0; i < adapter.getItemCount(); i++) {
+                if (adapter.getItemId(i) == anchorId) { restored = i; break; }
+            }
+            if (restored != RecyclerView.NO_POSITION) {
+                ((LinearLayoutManager) rv.getLayoutManager()).scrollToPositionWithOffset(restored, top);
+            }
+        });
+    }
+
     private void applyFilterOnCachedFeed() {
         android.app.Activity a = getActivity();
         if (a == null || adapter == null) return;
@@ -476,7 +497,7 @@ public class HomeFragment extends Fragment implements FeedAdapter.Host {
             if (p != null && p.id != null) sessionOrderIds.add(p.id);
         }
         forceReRank = false;
-        adapter.setPosts(ranked);
+        setPostsPreservingViewport(ranked);
     }
 
     @Override
@@ -492,8 +513,6 @@ public class HomeFragment extends Fragment implements FeedAdapter.Host {
         loadFeaturedReelsForHome();
         restartPostsListener();
         watchLatestPosts();
-        engagementHandler.removeCallbacks(engagementRefresh);
-        engagementHandler.postDelayed(engagementRefresh,8000);
         startStoriesListener();
         startLivesListener();
         loadNotesUsers();
@@ -508,7 +527,6 @@ public class HomeFragment extends Fragment implements FeedAdapter.Host {
     public void onStop() {
         if (adapter != null) adapter.setFeedBannersVisible(false);
         super.onStop();
-        engagementHandler.removeCallbacks(engagementRefresh);
         FastCache.removeReactionObserver(reactionObserver);
         feedGeneration++; loadingPosts=false; storyGeneration++; loadingStories=false;
         if (postsReg != null) { postsReg.remove(); postsReg=null; }
@@ -831,7 +849,7 @@ public class HomeFragment extends Fragment implements FeedAdapter.Host {
         }
         if (adapter != null) {
             if (addedReel || !featuredReels.isEmpty()) adapter.setFeaturedReels(featuredReels);
-            adapter.setPosts(finalFeed);
+            setPostsPreservingViewport(finalFeed);
         }
         updatePagingUi();
     }
