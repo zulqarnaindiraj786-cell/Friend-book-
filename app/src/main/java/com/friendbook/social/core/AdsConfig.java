@@ -718,13 +718,12 @@ public class AdsConfig {
         }
     }
 
-    /** Preloads both 5-Ad Feed and 5-Ad Reels pools in the background so slots render in 0ms without blocking scroll. */
+    /** Prioritize feed fill at startup; reels are fetched on-demand when a reel slot is actually shown. */
     public static synchronized void warmUpPools(final Context context) {
         if (context == null || !nativeAdsEnabled() || !ConsentManager.canRequestAds(context)) return;
         final Context appCtx = context.getApplicationContext();
         cachedAppCtx = appCtx;
         preloadFeedBatchNow(appCtx, AD_POOL_SIZE);
-        preloadReelsBatchNow(appCtx, AD_POOL_SIZE);
         startPoolTopUpTicker(appCtx);
     }
 
@@ -798,9 +797,6 @@ public class AdsConfig {
             synchronized (AdsConfig.class) {
                 if (FEED_POOL.size() < AD_POOL_SIZE) {
                     preloadFeedBatchNow(ctx, AD_POOL_SIZE - FEED_POOL.size());
-                }
-                if (REELS_POOL.size() < AD_POOL_SIZE) {
-                    preloadReelsBatchNow(ctx, AD_POOL_SIZE - REELS_POOL.size());
                 }
             }
             MAIN_UI_HANDLER.postDelayed(this, POOL_TOP_UP_INTERVAL_MS);
