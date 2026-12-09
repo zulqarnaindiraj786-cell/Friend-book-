@@ -739,14 +739,15 @@ public class AdsConfig {
         MAIN_UI_HANDLER.post(() -> ConsentManager.runWhenInitialized(appCtx, () -> {
             synchronized (AdsConfig.class) {
                 long now = System.currentTimeMillis();
-                if (now - lastFeedFailAtMs < FAIL_COOLDOWN_MS) return;
-                int missing = Math.max(0, AD_POOL_SIZE - FEED_POOL.size() - feedInFlight);
-                int requests = Math.min(missing, Math.max(0, MAX_PARALLEL_NATIVE_REQUESTS - feedInFlight));
-                for (int i = 0; i < requests; i++) {
-                    feedInFlight++;
-                    // Keep individual loadAd requests (mediation-compatible), but issue a small
-                    // parallel window so users do not scroll past an empty native slot.
-                    preloadBatchIntoPool(appCtx, feedNativeId(), true, 1);
+                if (now - lastFeedFailAtMs >= FAIL_COOLDOWN_MS) {
+                    int missing = Math.max(0, AD_POOL_SIZE - FEED_POOL.size() - feedInFlight);
+                    int requests = Math.min(missing, Math.max(0, MAX_PARALLEL_NATIVE_REQUESTS - feedInFlight));
+                    for (int i = 0; i < requests; i++) {
+                        feedInFlight++;
+                        // Keep individual loadAd requests (mediation-compatible), but issue a small
+                        // parallel window so users do not scroll past an empty native slot.
+                        preloadBatchIntoPool(appCtx, feedNativeId(), true, 1);
+                    }
                 }
             }
             startPoolTopUpTicker(appCtx);
@@ -764,13 +765,14 @@ public class AdsConfig {
         MAIN_UI_HANDLER.post(() -> ConsentManager.runWhenInitialized(appCtx, () -> {
             synchronized (AdsConfig.class) {
                 long now = System.currentTimeMillis();
-                if (now - lastReelsFailAtMs < FAIL_COOLDOWN_MS) return;
-                int missing = Math.max(0, AD_POOL_SIZE - REELS_POOL.size() - reelsInFlight);
-                int requests = Math.min(missing, Math.max(0, MAX_PARALLEL_NATIVE_REQUESTS - reelsInFlight));
-                for (int i = 0; i < requests; i++) {
-                    reelsInFlight++;
-                    // Separate loadAd requests preserve mediation while filling several slots ahead.
-                    preloadBatchIntoPool(appCtx, reelsNativeId(), false, 1);
+                if (now - lastReelsFailAtMs >= FAIL_COOLDOWN_MS) {
+                    int missing = Math.max(0, AD_POOL_SIZE - REELS_POOL.size() - reelsInFlight);
+                    int requests = Math.min(missing, Math.max(0, MAX_PARALLEL_NATIVE_REQUESTS - reelsInFlight));
+                    for (int i = 0; i < requests; i++) {
+                        reelsInFlight++;
+                        // Separate loadAd requests preserve mediation while filling several slots ahead.
+                        preloadBatchIntoPool(appCtx, reelsNativeId(), false, 1);
+                    }
                 }
             }
             startPoolTopUpTicker(appCtx);
