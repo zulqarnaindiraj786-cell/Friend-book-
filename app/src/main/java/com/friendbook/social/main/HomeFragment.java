@@ -725,8 +725,11 @@ public class HomeFragment extends Fragment implements FeedAdapter.Host {
         // A queued or stalled request must not leave pull-to-refresh spinning forever.
         engagementHandler.postDelayed(()->{
             if(generation!=feedGeneration || !java.util.Objects.equals(actor,Fb.uid()) || !isAdded() || !loadingPosts)return;
-            feedGeneration++;loadingPosts=false;pageError=true;updatePagingUi();
-            if(getActivity()!=null)Ui.toast(getActivity(),"Feed is taking too long — pull down to retry");
+            // Mark the request retryable, but keep its generation valid: a slow 2G response
+            // may still complete and should replace the cached feed instead of being discarded.
+            loadingPosts=false;pageError=true;updatePagingUi();
+            boolean hasContent=(adapter!=null&&!adapter.getPosts().isEmpty())||!FastCache.getFeed().isEmpty();
+            if(!hasContent&&getActivity()!=null)Ui.toast(getActivity(),"Feed is taking too long — pull down to retry");
         },20000L);
         if(FastCache.cachedFeedCount()==0) first.get(Source.CACHE).addOnSuccessListener(cache -> {
             if(generation==feedGeneration && java.util.Objects.equals(actor,Fb.uid()) && !loadedPosts && !cache.isEmpty())
@@ -749,7 +752,10 @@ public class HomeFragment extends Fragment implements FeedAdapter.Host {
             if(generation!=feedGeneration || !java.util.Objects.equals(actor,Fb.uid())) return;
             loadingPosts=false;pageError=true;updatePagingUi();
             if(ordered && !postsFallbackUsed) { postsFallbackUsed=true; startPostsQuery(false); }
-            else if(getActivity()!=null) Ui.toast(getActivity(),"Feed unavailable — pull down to retry");
+            else {
+                boolean hasContent=(adapter!=null&&!adapter.getPosts().isEmpty())||!FastCache.getFeed().isEmpty();
+                if(!hasContent&&getActivity()!=null) Ui.toast(getActivity(),"Feed unavailable — pull down to retry");
+            }
         });
     }
 

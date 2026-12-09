@@ -769,7 +769,11 @@ public class ReelsFragment extends Fragment {
                     if (addedNow) rebuildMergedFeed(false);
                 }
                 done.run();
-            }).addOnFailureListener(error -> { if(generation==videoGeneration) { done.run(); if(getActivity()!=null) Ui.toast(getActivity(),"Couldn't load Reels — tap Retry"); } });
+            }).addOnFailureListener(error -> {
+                // Each source can fail independently on 2G; do not show a failure toast while
+                // the other source is still loading or has already supplied playable Reels.
+                if(generation==videoGeneration) done.run();
+            });
         }
     }
 
