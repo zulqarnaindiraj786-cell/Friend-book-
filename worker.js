@@ -1,5 +1,7 @@
 import { CallRelay } from './cloudflare/call-relay.js';
 export { CallRelay };
+import { LiveRelay } from './cloudflare/live-relay.js';
+export { LiveRelay };
 import { viewCounters } from './cloudflare/view-counters.js';
 import { contentReadAllowed } from './cloudflare/document-policy.js';
 import { uploadVideo, uploadPhoto, retryVideoCleanup } from './cloudflare/video-r2.js';
