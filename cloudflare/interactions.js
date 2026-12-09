@@ -275,6 +275,7 @@ export async function interactions(request, env, identity, match, authorize = au
           }
           const results=await db.batch(batch);
           const created=Boolean(notificationId && (results[3]?.meta?.changes??results[3]?.changes)===1);
+          // Keep the compact ACK shape consumed by the v2.10.39 Android D1 reaction client.
           return json({reactionOnly:true,owner:context.owner,
             types:JSON.parse(results[2].results[0].types_json),
             ...(notificationId?{notificationId:created?notificationId:null,notificationCreated:created,
