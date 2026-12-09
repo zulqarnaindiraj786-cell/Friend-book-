@@ -1,5 +1,7 @@
 package com.friendbook.social.core;
 
+import com.friendbook.social.BuildConfig;
+
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.util.Log;
@@ -52,7 +54,7 @@ public class AdsConfig {
             "https://docs.google.com/document/d/1k3JAnk4U2S_cC8aLl2nNVpdglw-UxzSzBamWV-UfEkw/view";
 
     /** Official Developer Website (for app-ads.txt verification) & Google Docs Policy URLs. */
-    public static final String OFFICIAL_WEBSITE_URL = "https://zulqarnaindiraj786-cell.github.io/Friend-book-";
+    public static final String OFFICIAL_WEBSITE_URL = BuildConfig.CLOUDFLARE_API_URL;
     public static final String APP_ADS_TXT_URL = OFFICIAL_WEBSITE_URL + "/app-ads.txt";
     public static final String PRIVACY_POLICY_URL = GOOGLE_DOCS_POLICY_URL;
     public static final String TERMS_OF_SERVICE_URL = GOOGLE_DOCS_POLICY_URL;
@@ -75,6 +77,7 @@ public class AdsConfig {
     private static volatile String feedNativeUnitId = FEED_NATIVE_ID;
     private static volatile String reelsNativeUnitId = REELS_NATIVE_ID;
     private static volatile boolean masterSwitchEnabled = true;
+    private static volatile boolean quotaSaverEnabled;
     private static volatile boolean remoteAllowed = true;
     private static ListenerRegistration reg;
 
@@ -91,6 +94,10 @@ public class AdsConfig {
         listener = l;
     }
 
+    private static final java.util.Set<ChangeListener> placementListeners = java.util.Collections.newSetFromMap(new java.util.WeakHashMap<>());
+    public static void addPlacementListener(ChangeListener listener) { placementListeners.add(listener); }
+    public static void removePlacementListener(ChangeListener listener) { placementListeners.remove(listener); }
+
     public static void setReelsPoolListener(Runnable r) {
         reelsPoolListener = r;
     }
@@ -99,6 +106,9 @@ public class AdsConfig {
         MAIN_UI_HANDLER.post(() -> {
             if (listener != null) {
                 listener.onAdsConfigChanged(feedNativeId(), nativeAdsEnabled());
+            }
+            for (ChangeListener observer : new java.util.ArrayList<>(placementListeners)) {
+                observer.onAdsConfigChanged(feedNativeId(), nativeAdsEnabled());
             }
             if (reelsPoolListener != null) {
                 reelsPoolListener.run();
@@ -152,10 +162,6 @@ public class AdsConfig {
     public static void setRemoteAllowed(boolean allowed) {
         remoteAllowed = allowed;
         notifyChange();
-        Context app = cachedAppCtx;
-        if (allowed && nativeAdsEnabled() && app != null && ConsentManager.canRequestAds(app)) {
-            warmUpPools(app);
-        }
     }
 
     public static void recordAdRequest(Context c) {
@@ -185,7 +191,7 @@ public class AdsConfig {
         if (c == null) return;
         SharedPreferences sp = prefs(c);
         String msg = detail == null ? "" : detail.trim();
-        if (msg.length() > 200) msg = msg.substring(0, 200);
+        if (msg.length() > 1200) msg = msg.substring(0, 1200);
         sp.edit()
                 .putLong(KEY_FAILS, sp.getLong(KEY_FAILS, 0L) + 1L)
                 .putInt(KEY_LAST_ERROR, errorCode)
@@ -234,13 +240,14 @@ public class AdsConfig {
                 "Mode: Real Production Only  •  Requests: %d  •  Loaded: %d\n"
                         + "Impressions: %d  •  Clicks: %d  •  Failed: %d (Last error: %s)  •  Est: $%.4f\n"
                         + "Pool now: Feed %d/%d  •  Reels %d/%d\n"
-                        + "Switches: native ads %s (Admin master %s, Remote Config %s)  •  SDK initialized: %s",
+                        + "Switches: native ads %s (Admin master %s, Remote Config %s)  •  SDK initialized: %s  •  Consent allows requests: %s",
                 req, loads, imps, clicks, fails, errLabel, usd,
                 FEED_POOL.size(), AD_POOL_SIZE, REELS_POOL.size(), AD_POOL_SIZE,
                 nativeAdsEnabled() ? "ON" : "OFF",
                 masterSwitchEnabled ? "ON" : "OFF",
                 remoteAllowed ? "ON" : "OFF",
-                ConsentManager.isAdsSdkInitialized() ? "yes" : "not yet");
+                ConsentManager.isAdsSdkInitialized() ? "yes" : "not yet",
+                ConsentManager.canRequestAds(c) ? "yes" : "no");
     }
 
     /** Reads bundled assets/app-ads.txt for instant verification inside the app. */
@@ -257,7 +264,7 @@ public class AdsConfig {
         return c.getApplicationContext().getSharedPreferences(PREF, Context.MODE_PRIVATE);
     }
 
-    /** Watches Cloudflare D1 `config/ads` v3 fields (ignores retired legacy IDs so production IDs stay active). */
+    /** Watches Firestore `config/ads` v3 fields (ignores retired legacy IDs so new real IDs stay active). */
     public static void startWatching() {
         if (reg != null) return;
         try {
@@ -270,11 +277,10 @@ public class AdsConfig {
                             feedNativeUnitId = isRealProductionUnit(fId) ? fId.trim() : FEED_NATIVE_ID;
                             reelsNativeUnitId = isRealProductionUnit(rId) ? rId.trim() : REELS_NATIVE_ID;
                             if (en != null) masterSwitchEnabled = en;
+                            Boolean saver=snap.getBoolean("quota_saver_v1");
+                            quotaSaverEnabled=saver!=null && saver;
+                            QuotaSaver.setEnabled(quotaSaverEnabled);
                             notifyChange();
-                            Context app = cachedAppCtx;
-                            if (nativeAdsEnabled() && app != null && ConsentManager.canRequestAds(app)) {
-                                warmUpPools(app);
-                            }
                         }
                     });
         } catch (Throwable t) {
@@ -282,7 +288,7 @@ public class AdsConfig {
         }
     }
 
-    /** Saves real Feed & Reels Native Ad Unit IDs to Cloudflare D1 `config/ads` (Admin Panel). */
+    /** Saves real Feed & Reels Native Ad Unit IDs to Firestore `config/ads` (Admin Panel). */
     public static void save(String newFeedNativeId, String newReelsNativeId, boolean isEnabled, Context ctx) {
         String cleanFeed = isRealProductionUnit(newFeedNativeId) ? newFeedNativeId.trim() : FEED_NATIVE_ID;
         String cleanReels = isRealProductionUnit(newReelsNativeId) ? newReelsNativeId.trim() : REELS_NATIVE_ID;
@@ -305,12 +311,27 @@ public class AdsConfig {
         save(FEED_NATIVE_ID, REELS_NATIVE_ID, true, ctx);
     }
 
+    public static boolean quotaSaverEnabled(){return quotaSaverEnabled;}
+
+    /** Global soft saver: reuse unchanged automatic list pages longer; never caps manual actions. */
+    public static void saveQuotaSaver(boolean enabled,Context ctx){
+        if(!Admin.isAdmin())return;
+        Map<String,Object> values=new HashMap<>();
+        values.put("appId",APP_ID);values.put("feed_native_unit_v3",feedNativeId());
+        values.put("reels_native_unit_v3",reelsNativeId());values.put("ads_enabled_v3",masterSwitchEnabled);
+        values.put("websiteUrl",OFFICIAL_WEBSITE_URL);values.put("appAdsTxtUrl",APP_ADS_TXT_URL);
+        values.put("quota_saver_v1",enabled);values.put("updatedBy",Fb.uid());
+        values.put("updatedAt",FieldValue.serverTimestamp());
+        Fb.db().collection("config").document("ads").set(values,SetOptions.merge())
+                .addOnSuccessListener(v->{quotaSaverEnabled=enabled;QuotaSaver.setEnabled(enabled);notifyChange();
+                    if(ctx!=null)Ui.toast(ctx,enabled?"Global Quota Saver ON — fewer automatic page refreshes":"Global Quota Saver OFF");})
+                .addOnFailureListener(e->{notifyChange();if(ctx!=null)Ui.toast(ctx,"Quota Saver setting not saved; previous mode remains active.");});
+    }
+
     // ------------------------------------------------------------------------
-    // ⚡ Preloaded 5-Ad Pool (Separate Feed & Reels Units, Dispose-After-Show, No Retry Loop)
+    // ⚡ Preloaded 3-Ad Pool (Separate Feed & Reels Units, Dispose-After-Show, No Retry Loop)
     // ------------------------------------------------------------------------
-    public static final int AD_POOL_SIZE = 5;
-    private static final int MAX_PARALLEL_NATIVE_REQUESTS = 3;
-    private static final long NATIVE_REQUEST_TIMEOUT_MS = 15_000L;
+    public static final int AD_POOL_SIZE = 3;
     private static final int POOL_TARGET_SIZE = AD_POOL_SIZE;
     private static final int BATCH_PRELOAD_COUNT = AD_POOL_SIZE;
     private static final int REPLENISH_THRESHOLD = 4;
@@ -320,11 +341,9 @@ public class AdsConfig {
      * replenish — can ask again soon after a failure instead of leaving the feed ad-less for 20s.
      * Still a cooldown, never a retry loop.
      */
-    private static final long FAIL_COOLDOWN_MS = 8_000L;
-    /** ONE bounded automatic retry per pool per process after a cold-start no-fill. */
-    private static final long FIRST_FILL_RETRY_DELAY_MS = 3_000L;
-    private static boolean feedFirstFillRetryUsed = false;
-    private static boolean reelsFirstFillRetryUsed = false;
+    private static final long FAIL_COOLDOWN_MS = 10_000L;
+    // Shared opening allowance: 2 Feed + 1 Reels. Only an impression earns a replacement.
+    private static final AdRequestBudget REQUEST_BUDGET = new AdRequestBudget();
 
     public interface SlotAdReadyCallback {
         void onAdReady(com.google.android.gms.ads.nativead.NativeAd ad);
@@ -350,19 +369,16 @@ public class AdsConfig {
             java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
     private static int feedInFlight = 0;
     private static int reelsInFlight = 0;
+    private static long feedInFlightSinceMs = 0L;
+    private static long reelsInFlightSinceMs = 0L;
+    /**
+     * A stranded in-flight flag (for example a request deferred until SDK init that never ran) must
+     * never block the pool for the rest of the process. Anything older than this is treated as dead.
+     */
+    private static final long IN_FLIGHT_STALE_MS = 15_000L;
     private static long lastFeedFailAtMs = 0L;
     private static long lastReelsFailAtMs = 0L;
     private static int preservedDetailSlotKey = -1;
-
-    private static void releaseOneInFlight(boolean feed) {
-        synchronized (AdsConfig.class) {
-            if (feed) {
-                feedInFlight = Math.max(0, feedInFlight - 1);
-            } else {
-                reelsInFlight = Math.max(0, reelsInFlight - 1);
-            }
-        }
-    }
     private static int adRotationOffset = (int) ((System.currentTimeMillis() / 1000L) % 16);
 
     public static final class SponsoredCreative {
@@ -598,6 +614,7 @@ public class AdsConfig {
         if (toDestroy != null) {
             SHOWN_OR_DISPOSED_ADS.add(toDestroy);
             String sig = adSignature(toDestroy);
+            if (!sig.isEmpty()) SHOWN_SIGNATURES.add(sig);
             final com.google.android.gms.ads.nativead.NativeAd target = toDestroy;
             MAIN_UI_HANDLER.post(() -> {
                 try { target.destroy(); } catch (Throwable ignored) { }
@@ -718,9 +735,9 @@ public class AdsConfig {
         }
     }
 
-    /** Prioritize feed fill at startup; reels are fetched on-demand when a reel slot is actually shown. */
+    /** Prioritize Feed native ads at startup; fill Reels ads when their slots request them. */
     public static synchronized void warmUpPools(final Context context) {
-        if (context == null || !nativeAdsEnabled() || !ConsentManager.canRequestAds(context)) return;
+        if (context == null || !nativeAdsEnabled()) return;
         final Context appCtx = context.getApplicationContext();
         cachedAppCtx = appCtx;
         preloadFeedBatchNow(appCtx, AD_POOL_SIZE);
@@ -728,25 +745,23 @@ public class AdsConfig {
     }
 
     /**
-     * Preloads up to `AD_POOL_SIZE` (5) Feed Native Ads using ONLY `FEED_NATIVE_ID` in the background.
+     * Preloads up to `AD_POOL_SIZE` (3) Feed Native Ads using ONLY `FEED_NATIVE_ID` in the background.
      * Never blocks feed scrolling and never retries in a loop on failure.
      */
     public static void preloadFeedBatchNow(final Context context, final int count) {
-        if (context == null || !nativeAdsEnabled() || !ConsentManager.canRequestAds(context)) return;
+        if (context == null || !nativeAdsEnabled()) return;
         final Context appCtx = context.getApplicationContext();
         cachedAppCtx = appCtx;
         MAIN_UI_HANDLER.post(() -> ConsentManager.runWhenInitialized(appCtx, () -> {
             synchronized (AdsConfig.class) {
                 long now = System.currentTimeMillis();
-                if (now - lastFeedFailAtMs >= FAIL_COOLDOWN_MS) {
-                    int missing = Math.max(0, AD_POOL_SIZE - FEED_POOL.size() - feedInFlight);
-                    int requests = Math.min(missing, Math.max(0, MAX_PARALLEL_NATIVE_REQUESTS - feedInFlight));
-                    for (int i = 0; i < requests; i++) {
-                        feedInFlight++;
-                        // Keep individual loadAd requests (mediation-compatible), but issue a small
-                        // parallel window so users do not scroll past an empty native slot.
-                        preloadBatchIntoPool(appCtx, feedNativeId(), true, 1);
-                    }
+                if (now - lastFeedFailAtMs < FAIL_COOLDOWN_MS) return;
+                int missing = AD_POOL_SIZE - FEED_POOL.size();
+                if (feedInFlight > 0 && now - feedInFlightSinceMs > IN_FLIGHT_STALE_MS) feedInFlight = 0;
+                if (missing > 0 && feedInFlight <= 0) {
+                    feedInFlight = 1;
+                    feedInFlightSinceMs = now;
+                    preloadMediatedAd(appCtx, feedNativeId(), true);
                 }
             }
             startPoolTopUpTicker(appCtx);
@@ -754,64 +769,35 @@ public class AdsConfig {
     }
 
     /**
-     * Preloads up to `AD_POOL_SIZE` (5) Reels Video/Native Ads using ONLY `REELS_NATIVE_ID` in the background.
+     * Preloads up to `AD_POOL_SIZE` (3) Reels Video/Native Ads using ONLY `REELS_NATIVE_ID` in the background.
      * Never blocks Reels scrolling and never retries in a loop on failure.
      */
     public static void preloadReelsBatchNow(final Context context, final int count) {
-        if (context == null || !nativeAdsEnabled() || !ConsentManager.canRequestAds(context)) return;
+        if (context == null || !nativeAdsEnabled()) return;
         final Context appCtx = context.getApplicationContext();
         cachedAppCtx = appCtx;
         MAIN_UI_HANDLER.post(() -> ConsentManager.runWhenInitialized(appCtx, () -> {
             synchronized (AdsConfig.class) {
                 long now = System.currentTimeMillis();
-                if (now - lastReelsFailAtMs >= FAIL_COOLDOWN_MS) {
-                    int missing = Math.max(0, AD_POOL_SIZE - REELS_POOL.size() - reelsInFlight);
-                    int requests = Math.min(missing, Math.max(0, MAX_PARALLEL_NATIVE_REQUESTS - reelsInFlight));
-                    for (int i = 0; i < requests; i++) {
-                        reelsInFlight++;
-                        // Separate loadAd requests preserve mediation while filling several slots ahead.
-                        preloadBatchIntoPool(appCtx, reelsNativeId(), false, 1);
-                    }
+                if (now - lastReelsFailAtMs < FAIL_COOLDOWN_MS) return;
+                int missing = AD_POOL_SIZE - REELS_POOL.size();
+                if (reelsInFlight > 0 && now - reelsInFlightSinceMs > IN_FLIGHT_STALE_MS) reelsInFlight = 0;
+                if (missing > 0 && reelsInFlight <= 0) {
+                    reelsInFlight = 1;
+                    reelsInFlightSinceMs = now;
+                    preloadMediatedAd(appCtx, reelsNativeId(), false);
                 }
             }
             startPoolTopUpTicker(appCtx);
         }));
     }
 
-    /**
-     * Foreground pool top-up: while the app is open, an under-filled pool is asked again every 60s.
-     * Bounded by design — it respects the no-fill cooldown and the in-flight guard, stops as soon as
-     * the app goes to the background, and never runs a tight retry loop. This is what makes an ad
-     * appear a few seconds after a cold-start no-fill instead of never.
-     */
-    private static final long POOL_TOP_UP_INTERVAL_MS = 60_000L;
-    private static boolean poolTopUpRunning = false;
-    private static final Runnable POOL_TOP_UP = new Runnable() {
-        @Override
-        public void run() {
-            Context ctx = cachedAppCtx;
-            if (ctx == null || !nativeAdsEnabled() || !com.friendbook.social.App.isForeground()) {
-                poolTopUpRunning = false;
-                return;
-            }
-            synchronized (AdsConfig.class) {
-                if (FEED_POOL.size() < AD_POOL_SIZE) {
-                    preloadFeedBatchNow(ctx, AD_POOL_SIZE - FEED_POOL.size());
-                }
-            }
-            MAIN_UI_HANDLER.postDelayed(this, POOL_TOP_UP_INTERVAL_MS);
-        }
-    };
-
-    /** Starts (or keeps) the foreground top-up ticker. Idempotent and safe to call from any entry point. */
+    /** Compatibility entry point: remember context, never start a periodic request timer. */
     public static synchronized void startPoolTopUpTicker(Context context) {
         if (context != null) cachedAppCtx = context.getApplicationContext();
-        if (cachedAppCtx == null || poolTopUpRunning || !nativeAdsEnabled()) return;
-        poolTopUpRunning = true;
-        MAIN_UI_HANDLER.postDelayed(POOL_TOP_UP, POOL_TOP_UP_INTERVAL_MS);
     }
 
-    /** Loads a fresh Feed NativeAd in the background to replace a consumed/disposed ad and keep the 5-ad pool full. */
+    /** Loads a fresh Feed NativeAd in the background to replace a consumed/disposed ad and keep the 3-ad pool full. */
     public static synchronized void ensureFeedPoolReplenished(final Context context) {
         Context effCtx = context != null ? context.getApplicationContext() : cachedAppCtx;
         if (effCtx == null) return;
@@ -820,7 +806,7 @@ public class AdsConfig {
         }
     }
 
-    /** Loads a fresh Reels NativeAd in the background to replace a consumed/disposed ad and keep the 5-ad pool full. */
+    /** Loads a fresh Reels NativeAd in the background to replace a consumed/disposed ad and keep the 3-ad pool full. */
     public static synchronized void ensureReelsPoolReplenished(final Context context) {
         Context effCtx = context != null ? context.getApplicationContext() : cachedAppCtx;
         if (effCtx == null) return;
@@ -834,6 +820,7 @@ public class AdsConfig {
             FEED_SLOT_WAITERS.remove(slotOrdinal);
         } else {
             FEED_SLOT_WAITERS.put(slotOrdinal, cb);
+            if (lastFeedFailAtMs != 0L && cachedAppCtx != null) recoverWaitingSlot(cachedAppCtx, true);
         }
     }
 
@@ -842,6 +829,7 @@ public class AdsConfig {
             REELS_SLOT_WAITERS.remove(slotOrdinal);
         } else {
             REELS_SLOT_WAITERS.put(slotOrdinal, cb);
+            if (lastReelsFailAtMs != 0L && cachedAppCtx != null) recoverWaitingSlot(cachedAppCtx, false);
         }
     }
 
@@ -850,7 +838,7 @@ public class AdsConfig {
         SlotAdReadyCallback targetCb = null;
         synchronized (AdsConfig.class) {
             String sig = adSignature(incomingAd);
-            if (SHOWN_OR_DISPOSED_ADS.contains(incomingAd)) {
+            if (SHOWN_OR_DISPOSED_ADS.contains(incomingAd) || (!sig.isEmpty() && SHOWN_SIGNATURES.contains(sig))) {
                 try { incomingAd.destroy(); } catch (Throwable ignored) { }
                 return;
             }
@@ -863,6 +851,7 @@ public class AdsConfig {
                     if (!FEED_SLOT_ADS.containsKey(slot) && entry.getValue() != null) {
                         targetCb = entry.getValue();
                         SHOWN_OR_DISPOSED_ADS.add(incomingAd);
+                        if (!sig.isEmpty()) SHOWN_SIGNATURES.add(sig);
                         lastPolledSignature = sig;
                         FEED_SLOT_ADS.put(slot, incomingAd);
                         syncRealNativeAdToSlot(slot, incomingAd);
@@ -888,7 +877,7 @@ public class AdsConfig {
         SlotAdReadyCallback targetCb = null;
         synchronized (AdsConfig.class) {
             String sig = adSignature(incomingAd);
-            if (SHOWN_OR_DISPOSED_ADS.contains(incomingAd)) {
+            if (SHOWN_OR_DISPOSED_ADS.contains(incomingAd) || (!sig.isEmpty() && SHOWN_SIGNATURES.contains(sig))) {
                 try { incomingAd.destroy(); } catch (Throwable ignored) { }
                 return;
             }
@@ -901,6 +890,7 @@ public class AdsConfig {
                     if (!REELS_SLOT_ADS.containsKey(slot) && entry.getValue() != null) {
                         targetCb = entry.getValue();
                         SHOWN_OR_DISPOSED_ADS.add(incomingAd);
+                        if (!sig.isEmpty()) SHOWN_SIGNATURES.add(sig);
                         lastPolledSignature = sig;
                         REELS_SLOT_ADS.put(slot, incomingAd);
                         syncRealNativeAdToSlot(slot + 10000, incomingAd);
@@ -921,13 +911,8 @@ public class AdsConfig {
         }
     }
 
-    private static int requestTopicCounter = 0;
-    private static final String[] BROAD_AUCTION_TOPICS = new String[]{
-            "", "shopping", "games", "finance", "technology", "automotive", "travel", "entertainment"
-    };
-
     /**
-     * Pops a distinct preloaded Feed `NativeAd` from the 5-ad `FEED_POOL` (loaded strictly from `FEED_NATIVE_ID`).
+     * Pops a distinct preloaded Feed `NativeAd` from the 3-ad `FEED_POOL` (loaded strictly from `FEED_NATIVE_ID`).
      * Never calls `loadAd` on the caller thread, never reuses a shown ad across slots, and triggers background replenishment.
      */
     public static synchronized com.google.android.gms.ads.nativead.NativeAd getOrPollFeedAd(Context context, int slotOrdinal) {
@@ -948,6 +933,10 @@ public class AdsConfig {
         return polled;
     }
 
+    public static synchronized boolean isCurrentFeedSlotAd(int slot, com.google.android.gms.ads.nativead.NativeAd ad) {
+        return ad != null && FEED_SLOT_ADS.get(slot) == ad;
+    }
+
     public static synchronized boolean hasFeedSlotAd(int slotOrdinal) {
         return FEED_SLOT_ADS.containsKey(slotOrdinal);
     }
@@ -958,6 +947,7 @@ public class AdsConfig {
                 FEED_SLOT_WAITERS.remove(slotOrdinal);
                 SHOWN_OR_DISPOSED_ADS.add(ad);
                 String sig = adSignature(ad);
+                if (!sig.isEmpty()) SHOWN_SIGNATURES.add(sig);
                 FEED_SLOT_ADS.put(slotOrdinal, ad);
                 syncRealNativeAdToSlot(slotOrdinal, ad);
             } else {
@@ -967,7 +957,7 @@ public class AdsConfig {
     }
 
     /**
-     * Pops a distinct preloaded Reels `NativeAd` from the 5-ad `REELS_POOL` (loaded strictly from `REELS_NATIVE_ID`).
+     * Pops a distinct preloaded Reels `NativeAd` from the 3-ad `REELS_POOL` (loaded strictly from `REELS_NATIVE_ID`).
      * Never calls `loadAd` on the caller thread, never reuses a shown ad across slots, and triggers background replenishment.
      */
     public static synchronized com.google.android.gms.ads.nativead.NativeAd getOrPollReelsAd(Context context, int slotOrdinal) {
@@ -989,13 +979,14 @@ public class AdsConfig {
     }
 
     private static String lastPolledSignature = "";
+    private static final java.util.Set<String> SHOWN_SIGNATURES = new java.util.HashSet<>();
 
     private static void offerDistinctToPool(
             java.util.Deque<com.google.android.gms.ads.nativead.NativeAd> pool,
             com.google.android.gms.ads.nativead.NativeAd ad) {
         if (ad == null) return;
         String sig = adSignature(ad);
-        if (SHOWN_OR_DISPOSED_ADS.contains(ad)) {
+        if (SHOWN_OR_DISPOSED_ADS.contains(ad) || (!sig.isEmpty() && SHOWN_SIGNATURES.contains(sig))) {
             try { ad.destroy(); } catch (Throwable ignored) { }
             return;
         }
@@ -1026,11 +1017,12 @@ public class AdsConfig {
             if (candidate == null) continue;
             String sig = adSignature(candidate);
             // Never show an ad that was already shown or disposed — dispose it immediately!
-            if (SHOWN_OR_DISPOSED_ADS.contains(candidate)) {
+            if (SHOWN_OR_DISPOSED_ADS.contains(candidate) || (!sig.isEmpty() && SHOWN_SIGNATURES.contains(sig))) {
                 try { candidate.destroy(); } catch (Throwable ignored) { }
                 continue;
             }
             SHOWN_OR_DISPOSED_ADS.add(candidate);
+            if (!sig.isEmpty()) SHOWN_SIGNATURES.add(sig);
             lastPolledSignature = sig;
             return candidate;
         }
@@ -1064,13 +1056,8 @@ public class AdsConfig {
         }
     }
 
-    /** Number of real, unconsumed Reels ads available for insertion without creating empty pages. */
-    public static synchronized int getReadyReelsAdCount() {
-        return REELS_SLOT_ADS.size() + REELS_POOL.size();
-    }
-
     public static synchronized boolean hasReadyReelsSlotOrPoolAd(int slotOrdinal) {
-        return REELS_SLOT_ADS.containsKey(slotOrdinal) || !REELS_POOL.isEmpty();
+        return !REELS_SLOT_ADS.isEmpty() || !REELS_POOL.isEmpty();
     }
 
     public static synchronized void putReelsSlotAd(int slotOrdinal, com.google.android.gms.ads.nativead.NativeAd ad) {
@@ -1079,6 +1066,7 @@ public class AdsConfig {
                 REELS_SLOT_WAITERS.remove(slotOrdinal);
                 SHOWN_OR_DISPOSED_ADS.add(ad);
                 String sig = adSignature(ad);
+                if (!sig.isEmpty()) SHOWN_SIGNATURES.add(sig);
                 REELS_SLOT_ADS.put(slotOrdinal, ad);
                 syncRealNativeAdToSlot(slotOrdinal + 10000, ad);
             } else {
@@ -1120,31 +1108,6 @@ public class AdsConfig {
     }
 
     /**
-     * Builds a Production AdRequest that rotates single broad auction categories across calls
-     * so AdMob serves diverse campaigns without triggering No-Fill (Code 3).
-     */
-    public static com.google.android.gms.ads.AdRequest buildHighValueAdRequest(boolean isReels) {
-        com.google.android.gms.ads.AdRequest.Builder b = new com.google.android.gms.ads.AdRequest.Builder();
-        int idx;
-        synchronized (AdsConfig.class) {
-            idx = (requestTopicCounter++) % BROAD_AUCTION_TOPICS.length;
-        }
-        String topic = BROAD_AUCTION_TOPICS[idx];
-        if (topic != null && !topic.isEmpty()) {
-            try { b.addKeyword(topic); } catch (Throwable ignored) { }
-        }
-        return b.build();
-    }
-
-    private static void preloadOneFeedAd(final Context appCtx) {
-        preloadBatchIntoPool(appCtx, feedNativeId(), true, AD_POOL_SIZE);
-    }
-
-    private static void preloadOneReelsAd(final Context appCtx) {
-        preloadBatchIntoPool(appCtx, reelsNativeId(), false, AD_POOL_SIZE);
-    }
-
-    /**
      * Tells every waiting Feed/Reels slot "no ad yet", so the slot collapses and content shows with
      * zero gap — but it KEEPS the waiter registered, because the next preloaded ad must still fill
      * that slot. Clearing the waiters is what made a slot that collapsed once stay empty until the
@@ -1170,15 +1133,36 @@ public class AdsConfig {
         }
     }
 
-    private static void preloadBatchIntoPool(
+    // One recovery attempt per placement after cold no-fill, only with a waiting slot.
+    private static boolean feedRecoveryUsed, reelsRecoveryUsed;
+    private static synchronized void recoverWaitingSlot(Context app, boolean feed) {
+        if (feed ? feedRecoveryUsed : reelsRecoveryUsed) return;
+        if ((feed ? FEED_SLOT_WAITERS : REELS_SLOT_WAITERS).isEmpty()) return;
+        if (feed) feedRecoveryUsed = true; else reelsRecoveryUsed = true;
+        final long failedAt = feed ? lastFeedFailAtMs : lastReelsFailAtMs;
+        MAIN_UI_HANDLER.postDelayed(() -> {
+            synchronized (AdsConfig.class) {
+                if ((feed ? lastFeedFailAtMs : lastReelsFailAtMs) != failedAt) return;
+                if (!com.friendbook.social.App.isForeground() || !nativeAdsEnabled() || !ConsentManager.canRequestAds(app)
+                        || (feed ? FEED_SLOT_WAITERS : REELS_SLOT_WAITERS).isEmpty()) {
+                    if (feed) feedRecoveryUsed = false; else reelsRecoveryUsed = false;
+                    return;
+                }
+                REQUEST_BUDGET.allowSingleRecovery(feed);
+            }
+            if (feed) ensureFeedPoolReplenished(app); else ensureReelsPoolReplenished(app);
+        }, Math.max(1L, FAIL_COOLDOWN_MS - (System.currentTimeMillis() - failedAt)));
+    }
+
+    private static void preloadMediatedAd(
             final Context appCtx,
             final String unitId,
-            final boolean isFeedPool,
-            final int batchCount) {
-        // UMP eligibility gates native requests too. Banners and native ads share consent rules,
-        // while retaining their independent placements and loading pools.
-        if (!nativeAdsEnabled() || !ConsentManager.canRequestAds(appCtx)) {
-            releaseOneInFlight(isFeedPool);
+            final boolean isFeedPool) {
+        if (!nativeAdsEnabled() || !com.friendbook.social.App.isForeground() || !ConsentManager.canRequestAds(appCtx)) {
+            synchronized (AdsConfig.class) {
+                if (isFeedPool) feedInFlight = 0;
+                else reelsInFlight = 0;
+            }
             return;
         }
         if (!ConsentManager.isAdsSdkInitialized()) {
@@ -1187,16 +1171,16 @@ public class AdsConfig {
             // ads used to appear late. ConsentManager guarantees this deferred call runs, either on
             // the real `MobileAds.initialize` callback or on its 4s boot fallback.
             ConsentManager.runWhenSdkInitialized(appCtx,
-                    () -> preloadBatchIntoPool(appCtx, unitId, isFeedPool, batchCount));
+                    () -> preloadMediatedAd(appCtx, unitId, isFeedPool));
             return;
         }
-        final java.util.concurrent.atomic.AtomicBoolean requestFinished =
-                new java.util.concurrent.atomic.AtomicBoolean(false);
-        final Runnable finishRequest = () -> {
-            if (requestFinished.compareAndSet(false, true)) releaseOneInFlight(isFeedPool);
-        };
-        MAIN_UI_HANDLER.postDelayed(finishRequest, NATIVE_REQUEST_TIMEOUT_MS);
         try {
+            synchronized (AdsConfig.class) {
+                if (!REQUEST_BUDGET.tryRequest(isFeedPool)) {
+                    if (isFeedPool) feedInFlight=0; else reelsInFlight=0;
+                    return;
+                }
+            }
             recordAdRequest(appCtx);
             boolean startMuted = isFeedPool || !Prefs.reelsStartWithSound(appCtx);
             com.google.android.gms.ads.VideoOptions videoOptions =
@@ -1212,22 +1196,16 @@ public class AdsConfig {
             com.google.android.gms.ads.AdLoader adLoader =
                     new com.google.android.gms.ads.AdLoader.Builder(appCtx, unitId)
                             .forNativeAd(nativeAd -> {
-                                finishRequest.run();
                                 synchronized (AdsConfig.class) {
-                                    if (isFeedPool) {
-                                        lastFeedFailAtMs = 0L;
-                                        feedFirstFillRetryUsed = false;
-                                    } else {
-                                        lastReelsFailAtMs = 0L;
-                                        reelsFirstFillRetryUsed = false;
-                                    }
+                                    if (isFeedPool) { lastFeedFailAtMs = 0L; feedRecoveryUsed = false; }
+                                    else { lastReelsFailAtMs = 0L; reelsRecoveryUsed = false; }
+                                    if (isFeedPool) feedInFlight = Math.max(0, feedInFlight - 1);
+                                    else reelsInFlight = Math.max(0, reelsInFlight - 1);
                                     onNativeAdLoaded(appCtx);
                                     nativeAd.setOnPaidEventListener(adValue -> recordPaidEvent(appCtx, adValue));
                                 }
-                                // Consent can change while a request is in flight. Never surface a
-                                // response after UMP eligibility or the native-ads switch is revoked.
                                 if (!nativeAdsEnabled() || !ConsentManager.canRequestAds(appCtx)) {
-                                    try { nativeAd.destroy(); } catch (Throwable ignored) { }
+                                    nativeAd.destroy();
                                     return;
                                 }
                                 if (isFeedPool) {
@@ -1235,7 +1213,7 @@ public class AdsConfig {
                                 } else {
                                     dispatchNextReelsWaiterIfPossible(nativeAd);
                                 }
-                                // Fast first fill follow-up: top the pool back up to AD_POOL_SIZE (5)
+                                // Fast first fill follow-up: top the pool back up to AD_POOL_SIZE (3)
                                 // as soon as the first ad lands. A no-op while a batch is still in
                                 // flight, so no duplicate request is ever issued.
                                 if (isFeedPool) ensureFeedPoolReplenished(appCtx);
@@ -1243,8 +1221,14 @@ public class AdsConfig {
                                 notifyChange();
                             })
                             .withAdListener(new com.google.android.gms.ads.AdListener() {
+                                private boolean replacementEarned;
                                 @Override
                                 public void onAdImpression() {
+                                    synchronized (AdsConfig.class) {
+                                        if (replacementEarned) return;
+                                        replacementEarned=true;
+                                        REQUEST_BUDGET.onImpression(isFeedPool);
+                                    }
                                     recordAdImpression(appCtx);
                                     if (isFeedPool) ensureFeedPoolReplenished(appCtx);
                                     else ensureReelsPoolReplenished(appCtx);
@@ -1258,57 +1242,38 @@ public class AdsConfig {
                                             ? (adError.getDomain() + ": " + adError.getMessage())
                                             : "unknown error";
                                     if (adError != null && adError.getResponseInfo() != null) {
-                                        for (com.google.android.gms.ads.AdapterResponseInfo adapter
-                                                : adError.getResponseInfo().getAdapterResponses()) {
-                                            detail += " | " + adapter.getAdapterClassName() + " → "
-                                                    + (adapter.getAdError() == null ? "no adapter error"
-                                                    : adapter.getAdError().getMessage());
+                                        for (com.google.android.gms.ads.AdapterResponseInfo adapter : adError.getResponseInfo().getAdapterResponses()) {
+                                            detail += "\n" + adapter.getAdapterClassName() + " → "
+                                                    + (adapter.getAdError()==null ? "OK" : adapter.getAdError().getMessage());
                                         }
                                     }
-                                    finishRequest.run();
-                                    onNativeAdFailed(appCtx, code, detail);
-                                    // If ad fails, do NOT retry in a tight loop — record cooldown and let content continue.
-                                    boolean scheduleFirstFillRetry;
+                                    onNativeAdFailed(appCtx, code, (isFeedPool ? "Feed: " : "Reels: ") + detail);
+                                    // If ad fails, do NOT retry in a loop — record cooldown and let feed/reels show content without ad.
                                     synchronized (AdsConfig.class) {
-                                        if (isFeedPool) {
-                                            lastFeedFailAtMs = System.currentTimeMillis();
-                                            scheduleFirstFillRetry = !feedFirstFillRetryUsed;
-                                            feedFirstFillRetryUsed = true;
-                                        } else {
-                                            lastReelsFailAtMs = System.currentTimeMillis();
-                                            scheduleFirstFillRetry = !reelsFirstFillRetryUsed;
-                                            reelsFirstFillRetryUsed = true;
-                                        }
+                                        if (isFeedPool) { feedInFlight=0; lastFeedFailAtMs=System.currentTimeMillis(); }
+                                        else { reelsInFlight=0; lastReelsFailAtMs=System.currentTimeMillis(); }
                                     }
                                     notifyWaitersNoAdYet(isFeedPool);
-                                    // Cold-start no-fill is usually transient (SDK still warming up),
-                                    // so allow exactly ONE automatic retry per pool per process after
-                                    // 3s. The flag makes a second automatic retry impossible: this is
-                                    // a bounded single retry, never a loop.
-                                    if (scheduleFirstFillRetry) {
-                                        MAIN_UI_HANDLER.postDelayed(() -> {
-                                            synchronized (AdsConfig.class) {
-                                                if (isFeedPool) lastFeedFailAtMs = 0L;
-                                                else lastReelsFailAtMs = 0L;
-                                            }
-                                            if (isFeedPool) preloadFeedBatchNow(appCtx, 1);
-                                            else preloadReelsBatchNow(appCtx, 1);
-                                        }, FIRST_FILL_RETRY_DELAY_MS);
-                                    }
+                                    recoverWaitingSlot(appCtx, isFeedPool);
                                 }
                             })
                             .withNativeAdOptions(adOptions)
                             .build();
-            // Single loadAd requests preserve mediation; bulk loadAds bypasses adapters for
-            // several third-party native networks and had left native placements with no fill.
+            // Single requests participate in mediation; bulk requests do not.
+            // Let the configured ad units and mediation decide eligibility without rotating keywords.
             adLoader.loadAd(new com.google.android.gms.ads.AdRequest.Builder().build());
         } catch (Throwable t) {
-            finishRequest.run();
             synchronized (AdsConfig.class) {
-                if (isFeedPool) lastFeedFailAtMs = System.currentTimeMillis();
-                else lastReelsFailAtMs = System.currentTimeMillis();
+                if (isFeedPool) {
+                    feedInFlight = Math.max(0, feedInFlight - 1);
+                    lastFeedFailAtMs = System.currentTimeMillis();
+                } else {
+                    reelsInFlight = Math.max(0, reelsInFlight - 1);
+                    lastReelsFailAtMs = System.currentTimeMillis();
+                }
             }
             notifyWaitersNoAdYet(isFeedPool);
+            recoverWaitingSlot(appCtx,isFeedPool);
         }
     }
 
@@ -1319,10 +1284,11 @@ public class AdsConfig {
     // ------------------------------------------------------------------------
     private static final Map<String, com.friendbook.social.models.Models.Post> AD_POST_CACHE =
             new java.util.concurrent.ConcurrentHashMap<>();
-    private static final java.util.Set<String> AD_POST_FETCHED =
-            java.util.Collections.synchronizedSet(new java.util.HashSet<>());
-    private static final Map<String, java.util.List<Runnable>> AD_POST_HYDRATION_WAITERS =
-            new java.util.concurrent.ConcurrentHashMap<>();
+    private static final AdSocialReadGate AD_SOCIAL_READS = new AdSocialReadGate();
+
+    private static synchronized void scopeAdSocial() {
+        if (AD_SOCIAL_READS.scope(Fb.uid())) AD_POST_CACHE.clear();
+    }
 
     public static String adDocId(int slotKey) {
         SponsoredCreative cr = getCreativeForSlot(slotKey);
@@ -1401,7 +1367,8 @@ public class AdsConfig {
         return sb.length() > 0 ? sb.toString() : "AD";
     }
 
-    public static com.friendbook.social.models.Models.Post getOrCreateAdPost(int slotKey) {
+    public static synchronized com.friendbook.social.models.Models.Post getOrCreateAdPost(int slotKey) {
+        scopeAdSocial();
         int uniqueId = resolveUniqueAdId(cachedAppCtx, slotKey);
         String docId = "sponsored_ad_creative_" + uniqueId;
         com.friendbook.social.models.Models.Post p = AD_POST_CACHE.get(docId);
@@ -1422,98 +1389,71 @@ public class AdsConfig {
         return p;
     }
 
-    /** Hydrates real ad-post engagement from Cloudflare D1, using cache first then refreshing from the Worker. */
+    /** On-bind hydration never retries denied reads or spins on transient failures. */
     public static void hydrateAdSocialFromFirestore(final Context c, final int slotKey, final Runnable onHydrated) {
+        hydrateAdSocial(c, slotKey, onHydrated, false);
+    }
+
+    private static void hydrateAdSocial(final Context c, final int slotKey, final Runnable onHydrated, boolean explicit) {
         final com.friendbook.social.models.Models.Post adPost = getOrCreateAdPost(slotKey);
         final String docId = adPost.id;
-        final com.friendbook.social.d1.documents.DocumentReference ref = Fb.db().collection("posts").document(docId);
-        boolean startFetch = false;
-        synchronized (AD_POST_HYDRATION_WAITERS) {
-            if (AD_POST_FETCHED.contains(docId)) {
-                if (onHydrated != null) onHydrated.run();
-                return;
-            }
-            java.util.List<Runnable> waiters = AD_POST_HYDRATION_WAITERS.get(docId);
-            if (waiters == null) {
-                waiters = new java.util.ArrayList<>();
-                AD_POST_HYDRATION_WAITERS.put(docId, waiters);
-                startFetch = true;
-            }
-            if (onHydrated != null) waiters.add(onHydrated);
+        final String actor = Fb.uid();
+        final AdSocialReadGate.Attempt attempt = AD_SOCIAL_READS.begin(actor, docId,
+                android.os.SystemClock.elapsedRealtime(), explicit);
+        if (attempt == null) {
+            if (onHydrated != null) onHydrated.run();
+            return;
         }
-        if (!startFetch) return;
-
-        final java.util.concurrent.atomic.AtomicBoolean serverFinished =
-                new java.util.concurrent.atomic.AtomicBoolean(false);
         try {
-            // Paint cached totals immediately while the live D1 request is in flight.
-            ref.get(com.friendbook.social.d1.documents.Source.CACHE)
-                    .addOnSuccessListener(cached -> {
-                        if (!serverFinished.get() && cached != null && cached.exists()) {
-                            applyAdSocialSnapshot(adPost, cached);
-                            notifyAdSocialHydration(docId, false);
+            Fb.db().collection("posts").document(docId).get()
+                    .addOnSuccessListener(snap -> {
+                        scopeAdSocial();
+                        if (!AD_SOCIAL_READS.finish(Fb.uid(), attempt, true, android.os.SystemClock.elapsedRealtime())) return;
+                        if (snap != null && snap.exists()) {
+                            com.friendbook.social.models.Models.Post remote =
+                                    com.friendbook.social.models.Models.Post.fromDoc(snap);
+                            adPost.likes = Math.max(0, remote.likes);
+                            adPost.comments = Math.max(0, remote.comments);
+                            adPost.shares = Math.max(0, remote.shares);
+                            adPost.authorPhoto = "";
+                            if (remote.reactionsMap != null) {
+                                adPost.reactionsMap.clear();
+                                adPost.reactionsMap.putAll(remote.reactionsMap);
+                            }
+                            if (remote.inlineComments != null) {
+                                adPost.inlineComments.clear();
+                                adPost.inlineComments.addAll(remote.inlineComments);
+                            }
+                            com.friendbook.social.post.Reactions.hydrateFromPostInstant(adPost);
+                        } else {
+                            // Seed minimal parent doc with 0 likes & 0 comments so real user reactions/comments attach cleanly
+                            Map<String, Object> seed = new HashMap<>();
+                            seed.put("id", docId);
+                            seed.put("authorId", "friendbook_sponsored");
+                            seed.put("authorName", adPost.authorName);
+                            seed.put("authorPhoto", "");
+                            seed.put("authorPhotoUrl", "");
+                            seed.put("content", adPost.content);
+                            seed.put("privacy", "Only me");
+                            seed.put("createdAt", System.currentTimeMillis());
+                            seed.put("likes", 0);
+                            seed.put("comments", 0);
+                            seed.put("shares", 0);
+                            Fb.db().collection("posts").document(docId).set(seed, SetOptions.merge());
                         }
+                        if (onHydrated != null) onHydrated.run();
+                    })
+                    .addOnFailureListener(e -> {
+                        scopeAdSocial();
+                        boolean denied = e instanceof com.friendbook.social.d1.documents.D1DocumentStoreException
+                                && ((com.friendbook.social.d1.documents.D1DocumentStoreException)e).getCode()
+                                == com.friendbook.social.d1.documents.D1DocumentStoreException.Code.PERMISSION_DENIED;
+                        if (!AD_SOCIAL_READS.finish(Fb.uid(), attempt, denied, android.os.SystemClock.elapsedRealtime())) return;
+                        if (onHydrated != null) onHydrated.run();
                     });
-            ref.get().addOnSuccessListener(snap -> {
-                serverFinished.set(true);
-                if (snap != null && snap.exists()) {
-                    applyAdSocialSnapshot(adPost, snap);
-                } else {
-                    // Create the real D1 parent document so genuine likes/comments can attach.
-                    Map<String, Object> seed = new HashMap<>();
-                    seed.put("id", docId);
-                    seed.put("authorId", "friendbook_sponsored");
-                    seed.put("authorName", adPost.authorName);
-                    seed.put("authorPhoto", "");
-                    seed.put("authorPhotoUrl", "");
-                    seed.put("content", adPost.content);
-                    seed.put("privacy", "Only me");
-                    seed.put("createdAt", System.currentTimeMillis());
-                    seed.put("likes", 0);
-                    seed.put("comments", 0);
-                    seed.put("shares", 0);
-                    Fb.db().collection("posts").document(docId).set(seed, SetOptions.merge());
-                }
-                AD_POST_FETCHED.add(docId);
-                notifyAdSocialHydration(docId, true);
-            }).addOnFailureListener(error -> {
-                serverFinished.set(true);
-                notifyAdSocialHydration(docId, true);
-            });
         } catch (Throwable ignored) {
-            serverFinished.set(true);
-            notifyAdSocialHydration(docId, true);
-        }
-    }
-
-    private static void applyAdSocialSnapshot(com.friendbook.social.models.Models.Post adPost,
-                                              com.friendbook.social.d1.documents.DocumentSnapshot snap) {
-        com.friendbook.social.models.Models.Post remote = com.friendbook.social.models.Models.Post.fromDoc(snap);
-        adPost.likes = Math.max(0, remote.likes);
-        adPost.comments = Math.max(0, remote.comments);
-        adPost.shares = Math.max(0, remote.shares);
-        adPost.authorPhoto = "";
-        if (remote.reactionsMap != null) {
-            adPost.reactionsMap.clear();
-            adPost.reactionsMap.putAll(remote.reactionsMap);
-        }
-        if (remote.inlineComments != null) {
-            adPost.inlineComments.clear();
-            adPost.inlineComments.addAll(remote.inlineComments);
-        }
-        com.friendbook.social.post.Reactions.hydrateFromPostInstant(adPost);
-    }
-
-    private static void notifyAdSocialHydration(String docId, boolean finished) {
-        java.util.List<Runnable> callbacks;
-        synchronized (AD_POST_HYDRATION_WAITERS) {
-            java.util.List<Runnable> pending = AD_POST_HYDRATION_WAITERS.get(docId);
-            if (pending == null) return;
-            callbacks = new java.util.ArrayList<>(pending);
-            if (finished) AD_POST_HYDRATION_WAITERS.remove(docId);
-        }
-        for (Runnable callback : callbacks) {
-            try { callback.run(); } catch (Throwable ignored) { }
+            scopeAdSocial();
+            AD_SOCIAL_READS.finish(Fb.uid(), attempt, false, android.os.SystemClock.elapsedRealtime());
         }
     }
 
@@ -1586,7 +1526,8 @@ public class AdsConfig {
         c.startActivity(android.content.Intent.createChooser(send, "Share Sponsored Post"));
     }
 
-    public static com.friendbook.social.models.Models.Post findCachedAdPostById(String postId) {
+    public static synchronized com.friendbook.social.models.Models.Post findCachedAdPostById(String postId) {
+        scopeAdSocial();
         if (postId == null || postId.isEmpty()) return null;
         return AD_POST_CACHE.get(postId);
     }
@@ -1598,8 +1539,7 @@ public class AdsConfig {
         if (c == null) return;
         preservedDetailSlotKey = slotKey;
         final com.friendbook.social.models.Models.Post adPost = getOrCreateAdPost(slotKey);
-        AD_POST_FETCHED.remove(adPost.id);
-        hydrateAdSocialFromFirestore(c, slotKey, onUpdated);
+        hydrateAdSocial(c, slotKey, onUpdated, true);
         android.content.Intent i = new android.content.Intent(c, com.friendbook.social.post.PostDetailActivity.class);
         i.putExtra("post_id", adPost.id);
         i.putExtra("ad_slot_ordinal", slotKey);
@@ -1615,8 +1555,7 @@ public class AdsConfig {
         if (c == null) return;
         final com.friendbook.social.models.Models.Post adPost = getOrCreateAdPost(slotKey);
         // Ensure parent doc exists in Firestore before opening full comments screen
-        AD_POST_FETCHED.remove(adPost.id);
-        hydrateAdSocialFromFirestore(c, slotKey, onUpdated);
+        hydrateAdSocial(c, slotKey, onUpdated, true);
         android.content.Intent i = new android.content.Intent(c, com.friendbook.social.reels.ReelCommentsActivity.class);
         i.putExtra("reel_id", adPost.id);
         i.putExtra("collection", "posts");

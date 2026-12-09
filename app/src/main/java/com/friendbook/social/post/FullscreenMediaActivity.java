@@ -56,10 +56,6 @@ public class FullscreenMediaActivity extends Activity {
     private TextView likeEmojiTv;
     private TextView likeLabelTv;
     private TextView commentBtn;
-    private VideoView fullscreenVideo;
-    private boolean videoPrepared;
-    private boolean activityResumed;
-    private boolean resumeVideoOnForeground = true;
 
     private final FastCache.ReactionObserver reactionObserver = (pid, mine, total) -> {
         if (pid != null && pid.equals(postId)) {
@@ -72,7 +68,7 @@ public class FullscreenMediaActivity extends Activity {
     protected void onCreate(Bundle b) {
         super.onCreate(b);
         String type = getIntent().getStringExtra("type");
-        final String url = getIntent().getStringExtra("url");
+        final String url = com.friendbook.social.core.R2VideoClient.fullPlaybackUrl(getIntent().getStringExtra("url"));
         final String title = getIntent().getStringExtra("title");
         this.postId = getIntent().getStringExtra("post_id");
         final boolean guarded = getIntent().getBooleanExtra("guarded", false);
@@ -90,17 +86,20 @@ public class FullscreenMediaActivity extends Activity {
 
         if ("video".equals(type) && url != null) {
             VideoView vv = new VideoView(this);
-            fullscreenVideo = vv;
             root.addView(vv, new FrameLayout.LayoutParams(-1, -1, Gravity.CENTER));
             MediaController mc = new MediaController(this);
             mc.setAnchorView(vv);
             vv.setMediaController(mc);
-            vv.setVideoURI(Uri.parse(url));
-            vv.setOnPreparedListener(mp -> {
-                videoPrepared = true;
-                mp.setLooping(true);
-                if (activityResumed && resumeVideoOnForeground && !isFinishing()) vv.start();
+            String stream = com.friendbook.social.reels.ReelVideoCache.optimizeStreamUrl(this, url);
+            vv.setOnErrorListener((mp, what, extra) -> {
+                if (stream.equals(url)) return false;
+                vv.setOnErrorListener(null);
+                vv.setVideoURI(Uri.parse(url));
+                vv.start();
+                return true;
             });
+            vv.setVideoURI(com.friendbook.social.core.MediaDiskCache.uriForPlayback(this, stream)); // STEP 6: play from disk cache
+            vv.setOnPreparedListener(mp -> { mp.setLooping(true); vv.start(); });
         } else {
             final ImageView iv = new ImageView(this);
             iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
@@ -462,34 +461,6 @@ public class FullscreenMediaActivity extends Activity {
         i.setType("text/plain");
         i.putExtra(Intent.EXTRA_TEXT, title + "\n" + url);
         startActivity(Intent.createChooser(i, "Share"));
-    }
-
-    @Override protected void onPause() {
-        activityResumed = false;
-        if (fullscreenVideo != null && videoPrepared) {
-            try {
-                resumeVideoOnForeground = fullscreenVideo.isPlaying();
-                if (resumeVideoOnForeground) fullscreenVideo.pause();
-            } catch (Throwable ignored) { }
-        }
-        super.onPause();
-    }
-
-    @Override protected void onResume() {
-        super.onResume();
-        activityResumed = true;
-        if (fullscreenVideo != null && videoPrepared && resumeVideoOnForeground) {
-            try { fullscreenVideo.start(); } catch (Throwable ignored) { }
-        }
-    }
-
-    @Override protected void onDestroy() {
-        if (fullscreenVideo != null) {
-            try { fullscreenVideo.stopPlayback(); } catch (Throwable ignored) { }
-            fullscreenVideo = null;
-            videoPrepared = false;
-        }
-        super.onDestroy();
     }
 
     private void downloadPhoto(String url) {

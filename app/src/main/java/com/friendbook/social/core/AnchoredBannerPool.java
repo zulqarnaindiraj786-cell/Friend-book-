@@ -17,8 +17,6 @@ import com.google.android.gms.ads.LoadAdError;
 import java.util.ArrayDeque;
 import java.util.LinkedHashMap;
 import java.util.Map;
-import java.util.Set;
-import java.util.LinkedHashSet;
 
 /** Main-thread, screen-owned compact banners. A loaded view belongs to exactly one slot. */
 public final class AnchoredBannerPool {
@@ -68,8 +66,6 @@ public final class AnchoredBannerPool {
     private final Placement placement;
     private final Diagnostic diagnostic;
     private final Handler main = new Handler(Looper.getMainLooper());
-    private int scheduledLoads;
-    private final Set<Runnable> scheduledLoadCallbacks = new LinkedHashSet<>();
     private final ArrayDeque<CachedBanner> ready = new ArrayDeque<>();
     private final Map<AdView, Runnable> loading = new LinkedHashMap<>();
     private final Map<FrameLayout, Slot> slots = new LinkedHashMap<>();
@@ -102,15 +98,8 @@ public final class AnchoredBannerPool {
         }
         while (!ready.isEmpty()) ready.removeFirst().ad.destroy();
         discardDetached();
-        cancelScheduledLoads();
         cancelPending();
         for (FrameLayout container : new java.util.ArrayList<>(slots.keySet())) clear(container);
-    }
-
-    private void cancelScheduledLoads() {
-        for (Runnable callback : new java.util.ArrayList<>(scheduledLoadCallbacks)) main.removeCallbacks(callback);
-        scheduledLoadCallbacks.clear();
-        scheduledLoads = 0;
     }
 
     private void cancelPending() {
@@ -197,7 +186,6 @@ public final class AnchoredBannerPool {
             }
             while (!ready.isEmpty()) ready.removeFirst().ad.destroy();
             discardDetached();
-            cancelScheduledLoads();
             cancelPending();
             diagnostic.status = !AdsConfig.nativeAdsEnabled() ? "Disabled by ad settings"
                     : !ConsentManager.canRequestAds(activity) ? "Waiting for Google consent"
@@ -240,10 +228,10 @@ public final class AnchoredBannerPool {
             diagnostic.status = "Not enough width for a 320 × 50 banner";
             return;
         }
-        int missing = PRELOAD - ready.size() - loading.size() - scheduledLoads;
+        int missing = PRELOAD - ready.size() - loading.size();
         // Once the server returns no-fill, retry one request per cooldown, not
         // a new burst of three. Resume filling all three on successful fill.
-        if (recovering) missing = Math.min(missing, Math.max(0, 1 - loading.size() - scheduledLoads));
+        if (recovering) missing = Math.min(missing, Math.max(0, 1 - loading.size()));
         for (int i = 0; i < missing; i++) load();
     }
 
@@ -270,23 +258,6 @@ public final class AnchoredBannerPool {
     static AdSize bannerSize() { return AdSize.BANNER; }
 
     private void load() {
-        // AdView construction and SDK request startup can contend with input/layout. Let the
-        // hosting screen finish its current frame before starting each prefetch request.
-        scheduledLoads++;
-        final Runnable callback = new Runnable() {
-            @Override public void run() {
-                scheduledLoadCallbacks.remove(this);
-                scheduledLoads = Math.max(0, scheduledLoads - 1);
-                if (!active) return;
-                loadNow();
-            }
-        };
-        scheduledLoadCallbacks.add(callback);
-        main.postDelayed(callback, 300L);
-    }
-
-    private void loadNow() {
-        if (!active || activity.isFinishing() || (android.os.Build.VERSION.SDK_INT >= 17 && activity.isDestroyed())) return;
         AdView ad = new AdView(activity);
         ad.setAdUnitId(placement.unit);
         ad.setAdSize(bannerSize());
