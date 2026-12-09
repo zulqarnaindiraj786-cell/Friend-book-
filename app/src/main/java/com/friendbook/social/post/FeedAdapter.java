@@ -2664,6 +2664,10 @@ public class FeedAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
             this.adRequestInFlight = false;
 
             com.friendbook.social.core.AdsConfig.resolveUniqueAdId(ctx, slotOrdinal);
+            // Start loading the Cloudflare-backed social totals while the native creative is
+            // being obtained, so the engagement row does not appear as zero and update later.
+            com.friendbook.social.core.AdsConfig.hydrateAdSocialFromFirestore(ctx, slotOrdinal,
+                    () -> { if (mySeq == requestSeq && currentNativeAd != null) refreshAdSocialUi(ctx); });
             com.google.android.gms.ads.nativead.NativeAd preloaded =
                     com.friendbook.social.core.AdsConfig.getOrPollFeedAd(ctx, slotOrdinal);
             if (preloaded != null) {

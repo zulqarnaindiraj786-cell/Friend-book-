@@ -73,10 +73,21 @@ class AdsKeepAskingGuards(unittest.TestCase):
             absent(self, 'isTestDevice', path.read_text(), path.name)
             absent(self, 'TEST_DEVICE', path.read_text(), path.name)
 
-    def test_a_stranded_in_flight_flag_can_never_block_the_pool_forever(self):
-        self.assertIn('private static final long IN_FLIGHT_STALE_MS = 15_000L;', self.ads)
-        self.assertIn('if (feedInFlight > 0 && now - feedInFlightSinceMs > IN_FLIGHT_STALE_MS) feedInFlight = 0;', self.ads)
-        self.assertIn('if (reelsInFlight > 0 && now - reelsInFlightSinceMs > IN_FLIGHT_STALE_MS) reelsInFlight = 0;', self.ads)
+    def test_native_pools_prefill_in_parallel_without_bulk_loads_or_stuck_inflight(self):
+        self.assertIn('MAX_PARALLEL_NATIVE_REQUESTS = 3', self.ads)
+        self.assertIn('NATIVE_REQUEST_TIMEOUT_MS = 15_000L', self.ads)
+        self.assertIn('requestFinished.compareAndSet(false, true)', self.ads)
+        self.assertIn('finishRequest.run()', self.ads)
+        self.assertNotIn('IN_FLIGHT_STALE_MS', self.ads)
+        self.assertNotIn('adLoader.loadAds(', self.ads)
+
+    def test_ad_social_totals_prefetch_from_cloudflare_cache_while_creative_loads(self):
+        self.assertIn('ref.get(com.friendbook.social.d1.documents.Source.CACHE)', self.ads)
+        self.assertIn('AD_POST_HYDRATION_WAITERS', self.ads)
+        feed = (JAVA / 'post/FeedAdapter.java').read_text()
+        start = feed.index('AdsConfig.hydrateAdSocialFromFirestore(ctx, slotOrdinal,')
+        ad_load = feed.index('AdsConfig.getOrPollFeedAd(ctx, slotOrdinal)', start)
+        self.assertLess(start, ad_load)
 
     def test_first_fill_rules_from_the_previous_speed_up_are_still_in_place(self):
         self.assertIn('adLoader.loadAd(new com.google.android.gms.ads.AdRequest.Builder().build());', self.ads)
