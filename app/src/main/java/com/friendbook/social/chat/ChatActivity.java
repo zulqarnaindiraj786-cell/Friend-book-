@@ -61,7 +61,8 @@ public class ChatActivity extends Activity implements MessagesAdapter.Actions {
     private final PendingMessages pendingMessages = new PendingMessages();
 
     private String peerId, peerName = "", peerPhoto = "", chatId;
-    private boolean dmPolicyChecked, isFriend, requestAllowed, canDirectMessage;
+    private boolean dmPolicyChecked, dmPolicyLoading, isFriend, requestAllowed, canDirectMessage;
+    private Runnable pendingPrivacySend;
     private boolean isGroupChat = false;
     private boolean isTeamChat = false;
     private Models.ChatRoom groupRoom;
@@ -301,44 +302,63 @@ public class ChatActivity extends Activity implements MessagesAdapter.Actions {
     }
 
     private void resolveDmPolicy() {
+        if (dmPolicyLoading || dmPolicyChecked) return;
         final String me = Fb.uid();
         if (me == null || peerId == null) return;
+        dmPolicyLoading = true;
         java.util.List<java.util.List<String>> pairs = java.util.Arrays.asList(
                 java.util.Arrays.asList(me, peerId), java.util.Arrays.asList(peerId, me));
         Fb.db().collection("friends").whereIn("participants", pairs).limit(1).get()
                 .addOnSuccessListener(friendDocs -> {
                     if (isFinishing() || !me.equals(Fb.uid())) return;
                     isFriend = friendDocs != null && !friendDocs.isEmpty();
-                    if (isFriend) { dmPolicyChecked = true; canDirectMessage = true; return; }
+                    if (isFriend) { dmPolicyChecked = true; dmPolicyLoading = false; canDirectMessage = true; resumePendingPrivacySend(); return; }
                     Fb.db().collection("chats").document(chatId).get().addOnSuccessListener(room -> {
                         if (isFinishing() || !me.equals(Fb.uid())) return;
                         if (room != null && room.exists() && Boolean.TRUE.equals(room.get("messageRequestAccepted"))) {
-                            dmPolicyChecked = true; canDirectMessage = true; return;
+                            dmPolicyChecked = true; dmPolicyLoading = false; canDirectMessage = true; resumePendingPrivacySend(); return;
                         }
-                        Fb.db().collection("users").document(me.equals(peerId) ? me : peerId).get()
+                        Fb.db().collection("users").document(peerId).get()
                                 .addOnSuccessListener(user -> {
                                     if (isFinishing() || !me.equals(Fb.uid())) return;
                                     Object raw = user == null ? null : user.get("inboxPrivacy");
                                     String privacy = raw instanceof String ? (String) raw : "Friends + requests";
                                     canDirectMessage = "Everyone".equals(privacy);
-                                    // Non-friends may always ask to message unless the recipient chose No one.
-                                    // Legacy "Friends only" settings are treated as friends-direct, strangers-request.
                                     requestAllowed = !"No one".equals(privacy);
                                     dmPolicyChecked = true;
+                                    dmPolicyLoading = false;
                                     if (!canDirectMessage && composerRoot != null) {
                                         readOnlyBanner.setText(requestAllowed
                                                 ? "📩 Not friends yet — your first message will go to Message Requests."
                                                 : "🔒 This person only accepts messages from friends.");
                                         readOnlyBanner.setVisibility(View.VISIBLE);
                                     }
-                                }).addOnFailureListener(e -> { dmPolicyChecked = true; canDirectMessage = false; });
-                    }).addOnFailureListener(e -> { dmPolicyChecked = true; canDirectMessage = false; });
-                }).addOnFailureListener(e -> { dmPolicyChecked = true; canDirectMessage = false; });
+                                    resumePendingPrivacySend();
+                                }).addOnFailureListener(e -> failDmPolicyCheck());
+                    }).addOnFailureListener(e -> failDmPolicyCheck());
+                }).addOnFailureListener(e -> failDmPolicyCheck());
     }
 
-    private boolean routeFirstContact(String text, String type, String imageUrl) {
+    private void failDmPolicyCheck() {
+        dmPolicyLoading = false;
+        pendingPrivacySend = null;
+        if (!isFinishing()) Ui.toast(this, "Could not check message privacy. Your message is still here; tap send again.");
+    }
+
+    private void resumePendingPrivacySend() {
+        Runnable pending = pendingPrivacySend;
+        pendingPrivacySend = null;
+        if (pending != null && !isFinishing()) pending.run();
+    }
+
+    private boolean routeFirstContact(String text, String type, String imageUrl, Runnable resumeAfterPolicy) {
         if (isGroupChat || isTeamChat) return false;
-        if (!dmPolicyChecked) { Ui.toast(this, "Checking message privacy… please try again."); return true; }
+        if (!dmPolicyChecked) {
+            if (pendingPrivacySend == null) pendingPrivacySend = () -> routeFirstContact(text, type, imageUrl, resumeAfterPolicy);
+            resolveDmPolicy();
+            Ui.toast(this, "Checking message privacy…");
+            return true;
+        }
         if (isFriend || canDirectMessage) return false;
         if (!requestAllowed) { Ui.toast(this, "This person only accepts messages from friends."); return true; }
         String me = Fb.uid();
@@ -883,7 +903,7 @@ public class ChatActivity extends Activity implements MessagesAdapter.Actions {
     }
 
     private void sendVoice(String url, int durSec) {
-        if (routeFirstContact("Voice message", "voice", url)) return;
+        if (routeFirstContact("Voice message", "voice", url, () -> sendVoice(url, durSec))) return;
         String me = Fb.uid();
         if (me == null) return;
         long now = System.currentTimeMillis();
@@ -979,7 +999,7 @@ public class ChatActivity extends Activity implements MessagesAdapter.Actions {
     }
 
     private void sendSticker(String emoji) {
-        if (routeFirstContact(emoji, "sticker", null)) return;
+        if (routeFirstContact(emoji, "sticker", null, () -> sendSticker(emoji))) return;
         String me = Fb.uid();
         if (me == null) return;
         long now = System.currentTimeMillis();
@@ -1028,7 +1048,8 @@ public class ChatActivity extends Activity implements MessagesAdapter.Actions {
         final String finalText = rawOverride != null ? rawOverride
                 : (text != null && !text.isEmpty()) ? text : null;
         if (finalText == null && imageUrl == null) return;
-        if (routeFirstContact(finalText == null ? "Photo" : finalText, imageUrl == null ? "text" : "image", imageUrl)) return;
+        if (routeFirstContact(finalText == null ? "Photo" : finalText, imageUrl == null ? "text" : "image", imageUrl,
+                () -> send(text, imageUrl, rawOverride))) return;
         String me = Fb.uid();
         if (me == null) return;
         if (finalText != null) {
