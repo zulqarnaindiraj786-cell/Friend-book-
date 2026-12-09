@@ -1,6 +1,23 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { canReadFriendRequest, canCreateFriendRequest, canDeleteFriendRequest, canSelfManageGroup } from '../social-access.js';
+import { supportedDocumentPath, supportedCollectionPath, contentReadAllowed, contentWriteAllowed } from '../document-policy.js';
+
+test('message requests are enabled only for participants and sender creates pending requests', async () => {
+  const path='message_requests/r1';
+  const request={fromUid:'alice',toUid:'bob',status:'pending',message:'hi'};
+  assert.equal(supportedCollectionPath('message_requests'),true);
+  assert.equal(supportedDocumentPath(path),true);
+  assert.equal(contentWriteAllowed(path,'alice',null,request),true);
+  assert.equal(contentWriteAllowed(path,'mallory',null,request),false);
+  assert.equal(contentWriteAllowed(path,'alice',null,{...request,status:'accepted'}),false);
+  assert.equal(contentWriteAllowed(path,'bob',request,null),true);
+  assert.equal(contentWriteAllowed(path,'alice',request,null),false);
+  const db={prepare:()=>({bind:()=>({first:async()=>({document_json:JSON.stringify(request)})})})};
+  assert.equal(await contentReadAllowed(db,'alice',path),true);
+  assert.equal(await contentReadAllowed(db,'bob',path),true);
+  assert.equal(await contentReadAllowed(db,'mallory',path),false);
+});
 
 test('friend requests are attributable, pending and visible only to their participants', () => {
   const request = {fromUid:'alice',toUid:'bob',status:'pending',fromUserName:'Alice'};
