@@ -540,8 +540,19 @@ async function filteredRequestRows(db,uid,filters) {
   const predicate=`${expr(own)}=? AND ${expr('status')}=?`
     +(ids.length ? ` AND ${expr(other)} IN (${ids.map(()=>'?').join(',')})` : '');
   const values=[uid,status.value,...ids];
-  const canonical=await db.prepare(`SELECT * FROM friendbook_cf_firestore_documents WHERE parent_path='friend_requests' AND ${predicate}`).bind(...values).all();
-  return [...(canonical.results||[])];
+  const index=own==='toUid'?'idx_cf_request_canonical_in_status':'idx_cf_request_canonical_out_status';
+  const sql=`SELECT * FROM friendbook_cf_firestore_documents INDEXED BY ${index}
+    WHERE parent_path='friend_requests' AND ${predicate}`;
+  try {
+    const canonical=await db.prepare(sql).bind(...values).all();
+    return [...(canonical.results||[])];
+  } catch(error) {
+    // Keep older schemas working, but prefer the participant+status composite
+    // index on current D1 so this inbox lookup cannot walk request history.
+    if (!String(error).includes(`no such index: ${index}`)) throw error;
+    const canonical=await db.prepare(sql.replace(` INDEXED BY ${index}`, '')).bind(...values).all();
+    return [...(canonical.results||[])];
+  }
 }
 
 // Live chat polling normally asks for the last 100 messages. The compatibility
