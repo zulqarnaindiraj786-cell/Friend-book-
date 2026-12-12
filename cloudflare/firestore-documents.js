@@ -540,8 +540,19 @@ async function filteredRequestRows(db,uid,filters) {
   const predicate=`${expr(own)}=? AND ${expr('status')}=?`
     +(ids.length ? ` AND ${expr(other)} IN (${ids.map(()=>'?').join(',')})` : '');
   const values=[uid,status.value,...ids];
-  const canonical=await db.prepare(`SELECT * FROM friendbook_cf_firestore_documents WHERE parent_path='friend_requests' AND ${predicate}`).bind(...values).all();
-  return [...(canonical.results||[])];
+  const index=own==='toUid'?'idx_cf_request_canonical_in_status':'idx_cf_request_canonical_out_status';
+  const sql=`SELECT * FROM friendbook_cf_firestore_documents INDEXED BY ${index}
+    WHERE parent_path='friend_requests' AND ${predicate}`;
+  try {
+    const canonical=await db.prepare(sql).bind(...values).all();
+    return [...(canonical.results||[])];
+  } catch(error) {
+    // Keep older schemas working, but prefer the participant+status composite
+    // index on current D1 so this inbox lookup cannot walk request history.
+    if (!String(error).includes(`no such index: ${index}`)) throw error;
+    const canonical=await db.prepare(sql.replace(` INDEXED BY ${index}`, '')).bind(...values).all();
+    return [...(canonical.results||[])];
+  }
 }
 
 // Live chat polling normally asks for the last 100 messages. The compatibility
@@ -1979,10 +1990,23 @@ async function boundedNotificationPage(db,uid,spec) {
   const seekSpec=delta?{...spec,orderBy:[{field:'createdAt',direction:'ASCENDING'}]}:spec;
   const visible=[];
   const ordered=`ORDER BY ${rank} ${direction},${time} ${direction},a.doc_id ${direction} LIMIT ?`;
+  const pageIndex=unread.length?'idx_cf_notif_unread':'idx_cf_notif_page';
   async function readStore(bound,args) {
-    return db.prepare(`SELECT a.path,a.parent_path,a.collection_id,a.doc_id,a.owner_uid,a.document_json,a.create_time,a.update_time
-      FROM friendbook_cf_firestore_documents a WHERE a.parent_path='notifications'${byRecipient}${unreadOnly}${bound}
-      ${ordered}`).bind(...args).all();
+    // Pin the recipient-first page index even on the first page. Without this,
+    // SQLite can prefer the generic parent_path index and walk every account's
+    // notification rows for each user's inbox refresh.
+    const sql=`SELECT a.path,a.parent_path,a.collection_id,a.doc_id,a.owner_uid,a.document_json,a.create_time,a.update_time
+      FROM friendbook_cf_firestore_documents a INDEXED BY ${pageIndex}
+      WHERE a.parent_path='notifications'${byRecipient}${unreadOnly}${bound}
+      ${ordered}`;
+    try { return await db.prepare(sql).bind(...args).all(); }
+    catch(error) {
+      // Older schemas may not have the additive index yet; preserve the
+      // recipient-scoped compatibility path rather than failing inbox reads.
+      if (!String(error).includes(`no such index: ${pageIndex}`)) throw error;
+      const fallback=sql.replace(` INDEXED BY ${pageIndex}`, '');
+      return db.prepare(fallback).bind(...args).all();
+    }
 
   }
   async function readWindow() {

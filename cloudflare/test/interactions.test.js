@@ -134,6 +134,17 @@ test('comments are idempotent, reject conflicts, spoofed authors and cross-post 
   const page = await (await call(f.env, 'comments')).json();
   assert.equal(page.comments.length, 2); assert.ok(page.comments.every(c => c.uid === identity.uid));
 });
+test('Play Store 2.10.39 root comment payload with notify hint is accepted and saved',async t=>{
+  const f=fixture();t.after(f.close);
+  const response=await call(f.env,'comments','POST',{
+    id:'playstore-comment',text:'hello from Play Store',mediaUrl:'',parentId:null,mentions:[],notify:true,
+  });
+  assert.equal(response.status,200,await response.clone().text());
+  const data=await response.json();
+  assert.equal(data.comment.id,'playstore-comment');
+  assert.equal(f.sql.prepare('SELECT COUNT(*) n FROM friendbook_cf_comments WHERE id=?').get('playstore-comment').n,1);
+});
+
 test('comment and recipient/reply inbox events commit in one idempotent D1 batch',async t=>{
   const f=fixture();t.after(f.close);
   f.sql.prepare("INSERT INTO friendbook_cf_comments(resource,id,uid,text,parent_id,created_at) VALUES('posts/p1','parent','reply-user','parent',NULL,1)").run();
