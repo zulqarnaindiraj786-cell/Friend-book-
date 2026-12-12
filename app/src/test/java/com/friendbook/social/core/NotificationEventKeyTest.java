@@ -12,6 +12,14 @@ public class NotificationEventKeyTest {
   assertNull(NotificationEventKey.forAction("alice","bob","comment","post1"));
   assertNull(NotificationEventKey.forAction("alice","bob","like",null));
  }
+ @Test public void mentionReplayIsStableButDifferentMentionTargetsAndItemsDoNotCollapse() {
+  String first=NotificationEventKey.forMention("a","b","posts/p1","p1");
+  assertNotNull(first);
+  assertEquals(first,NotificationEventKey.forMention("a","b","posts/p1","p1"));
+  assertNotEquals(first,NotificationEventKey.forMention("a","c","posts/p1","p1"));
+  assertNotEquals(first,NotificationEventKey.forMention("a","b","posts/p2","p2"));
+  assertNull(NotificationEventKey.forMention("a","b","posts/p1",""));
+ }
  @Test public void commentReplayIsStableButDistinctCommentsAndResourcesNeverCollapse() {
   String first=NotificationEventKey.forComment("a","b","comment","posts/p","c1");
   assertNotNull(first);

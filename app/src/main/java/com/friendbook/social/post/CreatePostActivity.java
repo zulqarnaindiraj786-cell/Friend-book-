@@ -822,6 +822,17 @@ public class CreatePostActivity extends Activity {
                 .addOnFailureListener(e -> fail("Upload failed: " + e.getMessage()));
     }
 
+    private void notifyMentionedUsers(String postId) {
+        java.util.Set<String> recipients=new java.util.HashSet<>();
+        for(java.util.Map<String,Object> mention:submittingMentions) {
+            Object raw=mention==null?null:mention.get("uid");
+            if(!(raw instanceof String))continue;
+            String uid=(String)raw;
+            if(uid.isEmpty() || uid.startsWith("bulk:") || !recipients.add(uid))continue;
+            com.friendbook.social.core.Notify.sendForMention(uid,Fb.myName()+" mentioned you in a post",postId,postId);
+        }
+    }
+
     private void save(String content, String uploadedUrl, List<String> allUrls) {
         Map<String, Object> m = new HashMap<>();
         m.put("content", content);
@@ -900,6 +911,7 @@ public class CreatePostActivity extends Activity {
         com.friendbook.social.d1.documents.DocumentReference docRef = Fb.db().collection("posts").document();
 
         Runnable afterPostSaved = () -> {
+            notifyMentionedUsers(docRef.getId());
             if(com.friendbook.social.core.Mentions.hasBulk(submittingMentions)) com.friendbook.social.push.FCMPush.bulkMention(docRef.getId(), "");
             if ((groupId == null || groupId.isEmpty()) && (pageId == null || pageId.isEmpty())
                     && ("Public".equalsIgnoreCase(privacy) || "Friends".equalsIgnoreCase(privacy)))

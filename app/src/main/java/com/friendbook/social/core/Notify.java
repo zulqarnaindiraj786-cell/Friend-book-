@@ -55,6 +55,12 @@ public class Notify {
         sendInternal(toUid,type,text,postId,eventKey);
     }
 
+    /** Notify a specifically selected @mention after its source item has been saved. */
+    public static void sendForMention(String toUid,String text,String postId,String sourceId) {
+        String eventKey=NotificationEventKey.forMention(Fb.uid(),toUid,"posts/"+postId,sourceId);
+        sendInternal(toUid,"mention",text,postId,eventKey);
+    }
+
     private static void sendInternal(String toUid,String type,String text,@Nullable String postId,@Nullable String savedEventKey) {
         String me = Fb.uid();
         if (me == null || toUid == null || toUid.isEmpty()) {

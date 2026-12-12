@@ -390,7 +390,7 @@ public class CommentsEngine {
             D1Drafts.sending(me,collection,docId,newId);
             com.friendbook.social.core.D1Client.request(collection,docId,"comments","POST",body,null).addOnSuccessListener(data->{
                 D1Drafts.settled(me,collection,docId,newId);
-                D1Drafts.ack(com.friendbook.social.App.instance,me,collection,docId,newId);if(!java.util.Objects.equals(me,Fb.uid()))return;com.friendbook.social.core.Notify.pushCommittedEvents(data);d1Changed(collection,docId,data,"create",newId,baseline);if("posts".equals(collection)&&com.friendbook.social.core.Mentions.hasBulk(local.mentions))com.friendbook.social.push.FCMPush.bulkMention(docId,newId);if(cb!=null)cb.onSaved(newId);
+                D1Drafts.ack(com.friendbook.social.App.instance,me,collection,docId,newId);if(!java.util.Objects.equals(me,Fb.uid()))return;com.friendbook.social.core.Notify.pushCommittedEvents(data);notifyMentionedUsers(local.mentions,docId,local.id);d1Changed(collection,docId,data,"create",newId,baseline);if("posts".equals(collection)&&com.friendbook.social.core.Mentions.hasBulk(local.mentions))com.friendbook.social.push.FCMPush.bulkMention(docId,newId);if(cb!=null)cb.onSaved(newId);
             }).addOnFailureListener(e->{D1Drafts.settled(me,collection,docId,newId);if(!java.util.Objects.equals(me,Fb.uid()))return;
                 d1Changed(collection,docId,com.friendbook.social.core.D1Client.object("removed",newId));if(cb!=null)cb.onComplete(false,"Comment not confirmed. Use Unsent comments to retry the same draft safely.");});
             return local;
@@ -409,11 +409,24 @@ public class CommentsEngine {
         patch.put("commentsStorageVersion",2);
         batch.update(parentRef,patch);
         batch.commit().addOnSuccessListener(v -> {
+            if(me.equals(Fb.uid()))notifyMentionedUsers(local.mentions,docId,local.id);
             if(me.equals(Fb.uid()) && "posts".equals(collection) && com.friendbook.social.core.Mentions.hasBulk(local.mentions)) com.friendbook.social.push.FCMPush.bulkMention(docId,newId);
             if(cb!=null) cb.onSaved(newId);
         }).addOnFailureListener(error -> { if(cb!=null) cb.onComplete(false,error.getMessage()); });
 
         return local;
+    }
+
+    private static void notifyMentionedUsers(List<Map<String,Object>> mentions,String postId,String commentId) {
+        if(mentions==null || postId==null || commentId==null)return;
+        java.util.Set<String> recipients=new java.util.HashSet<>();
+        for(Map<String,Object> mention:mentions) {
+            Object raw=mention==null?null:mention.get("uid");
+            if(!(raw instanceof String))continue;
+            String uid=(String)raw;
+            if(uid.isEmpty() || uid.startsWith("bulk:") || !recipients.add(uid))continue;
+            com.friendbook.social.core.Notify.sendForMention(uid,Fb.myName()+" mentioned you in a comment",postId,commentId);
+        }
     }
 
     /** Updates only the acting user reaction in canonical + moderation records. */

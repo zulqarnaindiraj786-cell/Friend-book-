@@ -23,6 +23,13 @@ public final class NotificationEventKey {
         return hash("comment_",new String[]{actor,recipient,eventType,resource,commentId});
     }
 
+    /** One deduplicated inbox event per explicitly tagged user and source item. */
+    public static String forMention(String actor,String recipient,String resource,String sourceId) {
+        if(actor==null || actor.isEmpty() || recipient==null || recipient.isEmpty()
+                || resource==null || resource.isEmpty() || sourceId==null || sourceId.isEmpty())return null;
+        return hash("mention_",new String[]{actor,recipient,resource,sourceId});
+    }
+
     private static String hash(String prefix,String[] fields) {
         try {
             MessageDigest digest=MessageDigest.getInstance("SHA-256");
