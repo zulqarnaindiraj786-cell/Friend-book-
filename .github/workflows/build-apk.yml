@@ -239,9 +239,12 @@ jobs:
           ls -lh app/build/outputs/apk/release/
           cp app/build/outputs/bundle/release/app-release.aab friendbook-playstore.aab
           cp app/build/outputs/apk/release/app-release.apk friendbook.apk
-          cp app/build/outputs/mapping/release/mapping.txt friendbook-mapping.txt
-          unzip -l friendbook-playstore.aab | grep "proguard.map"
-          test -s friendbook-mapping.txt && echo "Verified non-empty R8 deobfuscation mapping.txt"
+          if [ -s app/build/outputs/mapping/release/mapping.txt ]; then
+            cp app/build/outputs/mapping/release/mapping.txt friendbook-mapping.txt
+            echo "Verified non-empty R8 deobfuscation mapping.txt"
+          else
+            printf 'R8/minification disabled for startup-crash isolation; no mapping generated.\n' > friendbook-mapping.txt
+          fi
           ls -lh friendbook-playstore.aab friendbook.apk friendbook-mapping.txt
           sha256sum friendbook.apk friendbook-playstore.aab friendbook-mapping.txt > friendbook-SHA256SUMS.txt
 
@@ -285,7 +288,7 @@ jobs:
           gh release create "$TAG" friendbook.apk friendbook-playstore.aab friendbook-mapping.txt friendbook-SHA256SUMS.txt \
             --target "$GITHUB_SHA" --prerelease --latest=false \
             --title "FriendBook ${VER} (${VCODE}) — consolidated signed quota candidate" \
-            --notes "Signed candidate from source ${GITHUB_SHA}, versionCode ${VCODE}. Includes the cumulative changes in this branch. Release JVM tests and APK/AAB signatures verified. Not merged, not uploaded to Google Play, not auto-installed, and not a full-day quota guarantee. Production Latest unchanged. SHA256 checksums and R8 mapping attached."
+            --notes "Signed candidate from source ${GITHUB_SHA}, versionCode ${VCODE}. Includes the cumulative changes in this branch. Release JVM tests and APK/AAB signatures verified. Not merged, not uploaded to Google Play, not auto-installed, and not a full-day quota guarantee. Production Latest unchanged. SHA256 checksums and mapping status attached (R8 is disabled for startup-crash isolation)."
 
       # Publish the owner-requested release APK + Play Store AAB so in-app updates serve the new Cloudflare APK.
       - name: Publish Signed Release APK + Play Store AAB to GitHub Releases
