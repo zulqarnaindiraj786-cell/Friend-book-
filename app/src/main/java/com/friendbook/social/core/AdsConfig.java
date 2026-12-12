@@ -155,12 +155,11 @@ public class AdsConfig {
     }
 
     /**
-     * Returns true when production Native Ads are enabled by the AdMob master switch.
-     * The optional Cloudflare Android-config kill switch must not suppress ad placements;
-     * consent eligibility is enforced separately by ConsentManager at every request point.
+     * Startup-crash isolation mode: keep all ad views and ad requests disabled in this build.
+     * Restore the master-switch path after a device launch confirms the startup crash is gone.
      */
     public static boolean nativeAdsEnabled() {
-        return masterSwitchEnabled;
+        return false;
     }
 
     public static void setRemoteAllowed(boolean allowed) {

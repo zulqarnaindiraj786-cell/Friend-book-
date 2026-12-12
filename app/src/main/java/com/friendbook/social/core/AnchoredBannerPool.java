@@ -26,7 +26,8 @@ public final class AnchoredBannerPool {
         final String unit;
         Placement(String unit) { this.unit = unit; }
     }
-    private static final int PRELOAD = 3;
+    // Startup-safe: at most one banner AdView per active placement, never a startup burst.
+    private static final int PRELOAD = 1;
     private static final long RETRY_MS = 10_000L;
     private static final long LOAD_TIMEOUT_MS = 15_000L;
     private static final long MAX_CACHE_AGE_MS = 45 * 60_000L;
