@@ -18,8 +18,8 @@ android {
         buildConfigField 'String', 'CLOUDFLARE_API_URL', '"https://rough-firefly-dd7b.zulqarnaindiraj786.workers.dev"'
         minSdk 24
         targetSdk 36
-        versionCode 183
-        versionName '2.10.41'
+        versionCode 184
+        versionName '2.10.42'
         ndk {
             debugSymbolLevel 'FULL'
         }
@@ -111,8 +111,8 @@ dependencies {
     implementation 'androidx.browser:browser:1.8.0'
 
     // 📢 Google AdMob Production Ads SDK + UMP GDPR Consent SDK
-    implementation 'com.google.android.gms:play-services-ads:22.5.0'
-    // Placement mappings stay in AdMob; use the adapter from the GMA 22.x generation.
+    implementation 'com.google.android.gms:play-services-ads:24.9.0'
+    // Google Mobile Ads 24.x; placement mappings stay configured in AdMob.
     implementation 'com.google.android.ump:user-messaging-platform:3.2.0'
 
     implementation 'androidx.core:core:1.13.1'
