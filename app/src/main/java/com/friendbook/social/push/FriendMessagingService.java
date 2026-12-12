@@ -19,20 +19,28 @@ public class FriendMessagingService extends FirebaseMessagingService {
         boolean currentActor=actor!=null && actor.equals(data.get("toUserId"));
         // Keep display independent. Only duplicate foreground invalidations
         // share this short transport-ID window; calls always remain immediate.
+        String type=data.get("type");
+        // Invalidate the inbox cache for every authenticated notification push,
+        // including background delivery. The visible inbox refreshes one bounded
+        // page on resume; this call itself does not issue a read.
+        if(currentActor && (data.get("notificationId")!=null
+                || (type!=null && !"message".equals(type) && !"incoming_call".equals(type))))
+            com.friendbook.social.d1.documents.D1DocumentStore.getInstance().refreshInboxFromPush(type);
         boolean refreshAllowed=currentActor && com.friendbook.social.App.isForeground()
                 && ("incoming_call".equals(data.get("type"))
                     || REFRESH_BURSTS.allow(actor,message.getMessageId(),android.os.SystemClock.elapsedRealtime()));
-        if (refreshAllowed && "message".equals(data.get("type"))) {
+        if (refreshAllowed && "message".equals(type)) {
             com.friendbook.social.d1.documents.D1DocumentStore.getInstance().refreshChatFromPush(data.get("chatId"));
         // Badge cost = zero reads: the pill is bumped locally from the push itself.
         if (actor != null && actor.equals(data.get("toUserId")))
             com.friendbook.social.main.MainActivity.onPushArrived(data.get("type"));
             com.friendbook.social.chat.ConversationsActivity.refreshVisibleInboxFromPush(actor);
         }
+        if(refreshAllowed && data.get("notificationId")!=null)
+            com.friendbook.social.main.NotificationsFragment.refreshVisibleFromPush();
         PushManager.show(this, data);
         if (refreshAllowed && actor.equals(com.friendbook.social.core.Fb.uid())) {
             com.friendbook.social.d1.documents.D1DocumentStore store = com.friendbook.social.d1.documents.D1DocumentStore.getInstance();
-            String type = data.get("type");
             if ("incoming_call".equals(type)) {
                 String room=data.get("chatId");
                 if(room!=null && room.matches("[A-Za-z0-9_-]{1,200}"))
@@ -43,7 +51,6 @@ public class FriendMessagingService extends FirebaseMessagingService {
                         });
                 return;
             }
-            if (data.get("notificationId") != null || !"message".equals(type)) store.refreshInboxFromPush(type);
         }
     }
 }

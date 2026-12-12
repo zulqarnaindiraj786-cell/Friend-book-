@@ -585,6 +585,12 @@ public class D1DocumentStore {
         // untrusted content as data. The first push starts a fixed timer, so
         // continuous traffic cannot postpone refresh forever. Each account has
         // its own pending slot, and separate commits still invalidate immediately.
+        // Persist local invalidation immediately so a background process may be
+        // stopped before the coalesced listener refresh runs. This is local-only;
+        // the delayed callback remains the sole listener notification/read trigger.
+        com.friendbook.social.App app=com.friendbook.social.App.instance;
+        if(app!=null)app.getSharedPreferences(QueryCachePolicy.preferencesFor("notifications"),0).edit()
+                .putLong("invalidated_"+cacheHash(actor+"|notifications"),System.currentTimeMillis()).apply();
         if (pendingNotificationPushes.begin(actor)) {
             boolean queued = mainHandler.postDelayed(() -> {
                 // Clear before scheduling: a push arriving during this refresh

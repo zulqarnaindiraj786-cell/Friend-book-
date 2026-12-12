@@ -37,6 +37,9 @@ import java.util.List;
 /** On-demand notifications: cached pages, unread highlight, explicit mark-all-read, deep links. */
 public class NotificationsFragment extends Fragment {
 
+    private static final android.os.Handler PUSH_HANDLER=new android.os.Handler(android.os.Looper.getMainLooper());
+    private static java.lang.ref.WeakReference<NotificationsFragment> visibleForPush=new java.lang.ref.WeakReference<>(null);
+    private static boolean pushRefreshQueued;
     private static final int PAGE_SIZE = 10;
     private static final int MARK_READ_BATCH_SIZE = 10;
     private final java.util.Set<String> pendingReadIds=new java.util.HashSet<>();
@@ -57,8 +60,31 @@ public class NotificationsFragment extends Fragment {
     private TextView chipAll, chipUnread;
     private boolean unreadOnly;
     private boolean initialLoaded;
+    private boolean pushRefreshPending;
     private String loadedActor;
     private final List<Models.Notif> data = new ArrayList<>();
+
+    /** A push is only an inbox invalidation hint; refresh one bounded page after its write settles. */
+    public static void refreshVisibleFromPush() {
+        synchronized (NotificationsFragment.class) {
+            NotificationsFragment current=visibleForPush.get();
+            if(current!=null)current.pushRefreshPending=true;
+            if(pushRefreshQueued)return;
+            pushRefreshQueued=true;
+        }
+        PUSH_HANDLER.postDelayed(() -> {
+            NotificationsFragment fragment;
+            synchronized (NotificationsFragment.class) {
+                pushRefreshQueued=false;
+                fragment=visibleForPush.get();
+            }
+            if(fragment==null || !fragment.notificationsStarted || !fragment.isAdded()
+                    || fragment.isHidden() || fragment.adapter==null)return;
+            fragment.pushRefreshPending=false;
+            fragment.initialLoaded=false;
+            fragment.startPages();
+        },1_000L);
+    }
 
     @Nullable
     @Override
@@ -226,6 +252,7 @@ public class NotificationsFragment extends Fragment {
         super.onHiddenChanged(hidden);
         if (!hidden) {
             MainActivity.clearNotificationsBadgeNow();
+            if(pushRefreshPending){pushRefreshPending=false;initialLoaded=false;}
             if (adapter != null) startPages();
         } else {
             stopPages();
@@ -235,6 +262,7 @@ public class NotificationsFragment extends Fragment {
     @Override
     public void onStart() {
         super.onStart();notificationsStarted=true;
+        synchronized (NotificationsFragment.class) { visibleForPush=new java.lang.ref.WeakReference<>(this); }
         if (!isHidden()) {
             MainActivity.clearNotificationsBadgeNow();
         }
@@ -332,9 +360,11 @@ public class NotificationsFragment extends Fragment {
 
     @Override
     public void onStop() {
-        notificationsStarted=false;
+        notificationsStarted=false;stopPages();
+        synchronized (NotificationsFragment.class) {
+            if(visibleForPush.get()==this)visibleForPush=new java.lang.ref.WeakReference<>(null);
+        }
         super.onStop();
-        stopPages();
         initialLoaded = false;
     }
 
@@ -345,6 +375,9 @@ public class NotificationsFragment extends Fragment {
 
     @Override public void onDestroyView(){
         notificationsStarted=false;stopPages();
+        synchronized (NotificationsFragment.class) {
+            if(visibleForPush.get()==this)visibleForPush=new java.lang.ref.WeakReference<>(null);
+        }
         adapter=null;swipe=null;moreButton=null;empty=null;chipAll=null;chipUnread=null;
         super.onDestroyView();
     }
