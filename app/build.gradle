@@ -18,8 +18,8 @@ android {
         buildConfigField 'String', 'CLOUDFLARE_API_URL', '"https://rough-firefly-dd7b.zulqarnaindiraj786.workers.dev"'
         minSdk 24
         targetSdk 36
-        versionCode 186
-        versionName '2.10.44'
+        versionCode 187
+        versionName '2.10.45'
         ndk {
             debugSymbolLevel 'FULL'
         }
@@ -54,8 +54,8 @@ android {
             if (releaseSigningConfigured) {
                 signingConfig signingConfigs.release
             }
-            minifyEnabled false
-            shrinkResources false
+            minifyEnabled true
+            shrinkResources true
             debuggable false
             jniDebuggable false
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
