@@ -216,9 +216,17 @@ export async function interactions(request, env, identity, match, authorize = au
         const recipients=[];
         if(context.owner && context.owner!==identity.uid)recipients.push({to:context.owner,type:collection==='posts'?'comment':'reel_comment',text:`${context.name||''} commented on your ${collection==='posts'?'post':'reel'}`});
         if(replyTo && replyTo!==identity.uid && replyTo!==context.owner)recipients.push({to:replyTo,type:collection==='posts'?'reply':'reel_comment_reply',text:`${context.name||''} replied to your comment`});
+        const alreadyNotified=new Set(recipients.map(recipient=>recipient.to));
+        for(const mention of (Array.isArray(data.mentions)?data.mentions:[])){
+          const to=mention && typeof mention.uid==='string'?mention.uid:'';
+          if(to && !to.startsWith('bulk:') && to!==identity.uid && !alreadyNotified.has(to)){
+            recipients.push({to,type:'mention',text:`${context.name||''} mentioned you in a ${collection==='posts'?'comment':'reel comment'}`});
+            alreadyNotified.add(to);
+          }
+        }
         const createdAt=Date.now(),events=[];
         for(const recipient of recipients){
-          const eventType=recipient.type.includes('reply')?'reply':'comment';
+          const eventType=recipient.type==='mention'?'mention':recipient.type.includes('reply')?'reply':'comment';
           const eventId=await commentNotificationId(identity.uid,recipient.to,eventType,resource,commentId);
           events.push({id:eventId,toUserId:recipient.to,fromUserId:identity.uid,fromUserName:context.name||'',
             fromUserPhotoUrl:context.photo||'',type:recipient.type,...(collection==='reels'?{contentType:'reel'}:{}),

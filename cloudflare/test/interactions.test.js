@@ -223,6 +223,19 @@ test('D1-only authorization enforces privacy, bans, blocks, archives and friends
     assert.equal(await authorizePost({ ...identity, db }, 'posts', 'p1', noNetwork), expected, privacy + JSON.stringify(extra));
   }
 });
+test('comment @mentions create saved mention inbox events without duplicating owner comments',async t=>{
+  const f=fixture();t.after(f.close);
+  const authorize=async(_identity,_collection,_id,_unused,context)=>{Object.assign(context,{owner:'owner',name:'Commenter',photo:'photo'});return true;};
+  const response=await call(f.env,'comments','POST',{id:'mention-comment',text:'hello @Target',notify:true,
+    mentions:[{uid:'target-user',label:'@Target',start:6,end:13}]},{authorize});
+  assert.equal(response.status,200);
+  const data=await response.json();
+  assert.equal(data.notifications.length,2);
+  const mentionEvent=data.notifications.find(event=>event.type==='mention');
+  assert.equal(mentionEvent.toUserId,'target-user');
+  assert.equal(f.sql.prepare("SELECT COUNT(*) n FROM friendbook_cf_firestore_documents WHERE parent_path='notifications'").get().n,2);
+});
+
 test('media, edits, pins, comment reactions and soft removal stay authorized', async t => {
   const f = fixture(); t.after(f.close);
   const media = { id:'media1', text:'', mediaUrl:'https://res.cloudinary.com/demo/image/upload/x.jpg', mentions:[] };
