@@ -154,12 +154,9 @@ public class AdsConfig {
         return masterSwitchEnabled;
     }
 
-    /**
-     * Startup-crash isolation mode: keep all ad views and ad requests disabled in this build.
-     * Restore the master-switch path after a device launch confirms the startup crash is gone.
-     */
+    /** Production placements follow the AdMob master switch; consent is checked per request. */
     public static boolean nativeAdsEnabled() {
-        return false;
+        return masterSwitchEnabled;
     }
 
     public static void setRemoteAllowed(boolean allowed) {

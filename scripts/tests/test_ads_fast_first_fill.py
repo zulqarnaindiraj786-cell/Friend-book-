@@ -44,7 +44,7 @@ class AdsFastFirstFillGuards(unittest.TestCase):
         self.assertIn('PRELOAD = 1', pool)
         self.assertIn('at most one banner AdView per active placement', pool)
         ads = (JAVA / 'core/AdsConfig.java').read_text()
-        self.assertIn('public static boolean nativeAdsEnabled() {\n        return false;\n    }', ads)
+        self.assertIn('public static boolean nativeAdsEnabled() {\n        return masterSwitchEnabled;\n    }', ads)
         self.assertIn('PRELOAD - ready.size() - loading.size()', pool)
         self.assertIn('RETRY_MS = 10_000L', pool)
         self.assertIn('static AdSize bannerSize() { return AdSize.BANNER; }', pool)
