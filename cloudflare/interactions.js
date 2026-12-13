@@ -227,8 +227,8 @@ export async function interactions(request, env, identity, match, authorize = au
         const createdAt=Date.now(),events=[];
         for(const recipient of recipients){
           const eventType=recipient.type==='mention'?'mention':recipient.type.includes('reply')?'reply':'comment';
-          // Match Android's create-only fallback identity so the persisted D1
-          // event and app-side retry converge on one row rather than diverging.
+          // Keep this key identical to Android's create-only fallback. Deploy this
+          // Worker change with the client change so retries converge on one inbox row.
           const eventId=recipient.type==='mention'
             ? await stableEventId('mention_',[identity.uid,recipient.to,`posts/${id}`,commentId])
             : await commentNotificationId(identity.uid,recipient.to,eventType,resource,commentId);
