@@ -12,9 +12,10 @@ class ReactionRetry(unittest.TestCase):
         self.assertNotIn('queue.add(',recovery)
         self.assertIn('D1Client.isRetryableReactionFailure(e)',reactions)
 
-    def test_ad_no_fill_has_one_visible_recovery_at_ten_seconds(self):
+    def test_ad_no_fill_retries_one_placement_request_after_ten_seconds(self):
         ads=(JAVA/'core/AdsConfig.java').read_text()
-        recovery=ads.split('void recoverWaitingSlot(',1)[1].split('void preloadMediatedAd(',1)[0]
-        for token in ['feedRecoveryUsed', 'App.isForeground()', 'ConsentManager.canRequestAds(app)', 'REQUEST_BUDGET.allowSingleRecovery(feed)', 'FAIL_COOLDOWN_MS -']:
-            self.assertIn(token,recovery)
+        retry=ads.split('private static void schedulePoolRetry(',1)[1].split('// One immediate recovery',1)[0]
+        for token in ['latest!=failedAt', 'size>=AD_POOL_SIZE', 'App.isForeground()', 'ConsentManager.canRequestAds(appContext)', 'FAIL_COOLDOWN_MS']:
+            self.assertIn(token,retry)
         self.assertIn('FAIL_COOLDOWN_MS = 10_000L',ads)
+        self.assertNotIn('REQUEST_BUDGET.tryRequest',ads)

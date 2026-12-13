@@ -26,10 +26,11 @@ public final class AnchoredBannerPool {
         final String unit;
         Placement(String unit) { this.unit = unit; }
     }
-    // Startup-safe: at most one banner AdView per active placement, never a startup burst.
-    private static final int PRELOAD = 1;
-    private static final long RETRY_MS = 10_000L;
-    private static final long LOAD_TIMEOUT_MS = 15_000L;
+    // Keep two ready/in-flight banner views per active placement so scrolling into
+    // a second slot does not wait for another round trip; never burst beyond this.
+    private static final int PRELOAD = 2;
+    private static final long RETRY_MS = 8_000L;
+    private static final long LOAD_TIMEOUT_MS = 10_000L;
     private static final long MAX_CACHE_AGE_MS = 45 * 60_000L;
     private static final class CachedBanner {
         final AdView ad;
@@ -230,8 +231,8 @@ public final class AnchoredBannerPool {
             return;
         }
         int missing = PRELOAD - ready.size() - loading.size();
-        // Once the server returns no-fill, retry one request per cooldown, not
-        // a new burst of three. Resume filling all three on successful fill.
+        // Once the server returns no-fill, keep recovery to one request per
+        // cooldown rather than generating another parallel burst.
         if (recovering) missing = Math.min(missing, Math.max(0, 1 - loading.size()));
         for (int i = 0; i < missing; i++) load();
     }
@@ -262,7 +263,7 @@ public final class AnchoredBannerPool {
         AdView ad = new AdView(activity);
         ad.setAdUnitId(placement.unit);
         ad.setAdSize(bannerSize());
-        Runnable timeout = () -> failPending(ad, "No SDK callback within 15 seconds");
+        Runnable timeout = () -> failPending(ad, "No SDK callback within 10 seconds");
         loading.put(ad, timeout);
         diagnostic.requested++;
         diagnostic.status = "Requesting banner from AdMob";

@@ -14,12 +14,13 @@ class AdsFastFirstFillGuards(unittest.TestCase):
         self.assertIn('if (isFeedPool) ensureFeedPoolReplenished(appCtx);', source)
         self.assertIn('else ensureReelsPoolReplenished(appCtx);', source)
 
-    def test_failure_does_not_retry_or_earn_an_ad_request(self):
+    def test_pool_retries_one_failed_request_after_a_bounded_foreground_cooldown(self):
         source = (JAVA / 'core/AdsConfig.java').read_text()
         failed = source.split('public void onAdFailedToLoad', 1)[1].split('.withNativeAdOptions', 1)[0]
-        self.assertNotIn('postDelayed', failed)
-        self.assertNotIn('onImpression', failed)
-        self.assertIn('REQUEST_BUDGET.tryRequest(isFeedPool)', source)
+        self.assertIn('schedulePoolRetry(appCtx,isFeedPool,failedAt)', failed)
+        self.assertIn('FAIL_COOLDOWN_MS', source)
+        self.assertIn('latest!=failedAt || size>=AD_POOL_SIZE', source)
+        self.assertNotIn('REQUEST_BUDGET.tryRequest(isFeedPool)', source)
 
     def test_first_request_waits_for_the_real_sdk_initialization(self):
         ads = (JAVA / 'core/AdsConfig.java').read_text()
@@ -41,12 +42,13 @@ class AdsFastFirstFillGuards(unittest.TestCase):
         self.assertNotIn('preloadFeedBatchNow', consent + main)
         self.assertNotIn('preloadReelsBatchNow', consent + main)
         pool = (JAVA / 'core/AnchoredBannerPool.java').read_text()
-        self.assertIn('PRELOAD = 1', pool)
-        self.assertIn('at most one banner AdView per active placement', pool)
+        self.assertIn('PRELOAD = 2', pool)
+        self.assertIn('two ready/in-flight banner views per active placement', pool)
         ads = (JAVA / 'core/AdsConfig.java').read_text()
         self.assertIn('public static boolean nativeAdsEnabled() {\n        return masterSwitchEnabled;\n    }', ads)
         self.assertIn('PRELOAD - ready.size() - loading.size()', pool)
-        self.assertIn('RETRY_MS = 10_000L', pool)
+        self.assertIn('RETRY_MS = 8_000L', pool)
+        self.assertIn('LOAD_TIMEOUT_MS = 10_000L', pool)
         self.assertIn('static AdSize bannerSize() { return AdSize.BANNER; }', pool)
         self.assertIn('ad.setAdSize(bannerSize())', pool)
         self.assertIn('detachedFeed.remove(slot.key)', pool)

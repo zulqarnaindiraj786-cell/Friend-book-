@@ -316,7 +316,10 @@ public class NotificationsFragment extends Fragment {
             moreButton.setText(!error.isEmpty()?"Retry notifications":more?"Load 10 more":"All loaded");
             moreButton.setEnabled(!loading && (more || !error.isEmpty()));
         });
-        if(full)pager.refreshOnDemand(); else pager.startCachedForForeground(60_000L);
+        // Notification history is user-visible event data, not a quota-saver feed page.
+        // Always verify the first page against the server on entry so a missed FCM
+        // invalidation or a stale cache cannot leave likes/comments/mentions hidden.
+        pager.refreshOnDemand();
     }
 
     private void setUnreadOnly(boolean on) {

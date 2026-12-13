@@ -337,13 +337,12 @@ public class AdsConfig {
     private static final int REPLENISH_THRESHOLD = 4;
     private static final int MAX_ROTATING_ADS = 16;
     /**
-     * No-fill cooldown. 8s (was 20s) so the next natural trigger — a scroll, a slot bind or a
-     * replenish — can ask again soon after a failure instead of leaving the feed ad-less for 20s.
-     * Still a cooldown, never a retry loop.
+     * No-fill retry cadence. One request per placement may be active at a time; after a no-fill,
+     * the foreground pool retries after this delay instead of staying empty until a rebind.
      */
     private static final long FAIL_COOLDOWN_MS = 10_000L;
-    // Shared opening allowance: 2 Feed + 1 Reels. Only an impression earns a replacement.
-    private static final AdRequestBudget REQUEST_BUDGET = new AdRequestBudget();
+    // Each placement keeps one request in flight and fills only up to AD_POOL_SIZE.
+    // Failed loads are retried on a bounded per-placement cooldown while the app is foregrounded.
 
     public interface SlotAdReadyCallback {
         void onAdReady(com.google.android.gms.ads.nativead.NativeAd ad);
@@ -746,7 +745,7 @@ public class AdsConfig {
 
     /**
      * Preloads up to `AD_POOL_SIZE` (3) Feed Native Ads using ONLY `FEED_NATIVE_ID` in the background.
-     * Never blocks feed scrolling and never retries in a loop on failure.
+     * Never blocks feed scrolling; failed fills retry on the bounded foreground cooldown.
      */
     public static void preloadFeedBatchNow(final Context context, final int count) {
         if (context == null || !nativeAdsEnabled()) return;
@@ -770,7 +769,7 @@ public class AdsConfig {
 
     /**
      * Preloads up to `AD_POOL_SIZE` (3) Reels Video/Native Ads using ONLY `REELS_NATIVE_ID` in the background.
-     * Never blocks Reels scrolling and never retries in a loop on failure.
+     * Never blocks Reels scrolling; failed fills retry on the bounded foreground cooldown.
      */
     public static void preloadReelsBatchNow(final Context context, final int count) {
         if (context == null || !nativeAdsEnabled()) return;
@@ -1133,7 +1132,25 @@ public class AdsConfig {
         }
     }
 
-    // One recovery attempt per placement after cold no-fill, only with a waiting slot.
+    // A failed placement gets a bounded retry like the banner pool. One placement
+    // request is in flight at a time; retries pause when the app leaves foreground.
+    private static void schedulePoolRetry(Context app, boolean feed, long failedAt) {
+        if (app == null || failedAt <= 0) return;
+        Context appContext=app.getApplicationContext();
+        long delay=Math.max(1L, FAIL_COOLDOWN_MS-(System.currentTimeMillis()-failedAt)+100L);
+        MAIN_UI_HANDLER.postDelayed(() -> {
+            synchronized (AdsConfig.class) {
+                long latest=feed?lastFeedFailAtMs:lastReelsFailAtMs;
+                int size=feed?FEED_POOL.size():REELS_POOL.size();
+                if (latest!=failedAt || size>=AD_POOL_SIZE || !com.friendbook.social.App.isForeground()
+                        || !nativeAdsEnabled() || !ConsentManager.canRequestAds(appContext)) return;
+            }
+            if(feed)ensureFeedPoolReplenished(appContext);else ensureReelsPoolReplenished(appContext);
+        },delay);
+    }
+
+    // One immediate recovery attempt for a visible slot; the pool retry above
+    // continues at a bounded cadence if the network/ad service keeps failing.
     private static boolean feedRecoveryUsed, reelsRecoveryUsed;
     private static synchronized void recoverWaitingSlot(Context app, boolean feed) {
         if (feed ? feedRecoveryUsed : reelsRecoveryUsed) return;
@@ -1148,7 +1165,6 @@ public class AdsConfig {
                     if (feed) feedRecoveryUsed = false; else reelsRecoveryUsed = false;
                     return;
                 }
-                REQUEST_BUDGET.allowSingleRecovery(feed);
             }
             if (feed) ensureFeedPoolReplenished(app); else ensureReelsPoolReplenished(app);
         }, Math.max(1L, FAIL_COOLDOWN_MS - (System.currentTimeMillis() - failedAt)));
@@ -1175,12 +1191,6 @@ public class AdsConfig {
             return;
         }
         try {
-            synchronized (AdsConfig.class) {
-                if (!REQUEST_BUDGET.tryRequest(isFeedPool)) {
-                    if (isFeedPool) feedInFlight=0; else reelsInFlight=0;
-                    return;
-                }
-            }
             recordAdRequest(appCtx);
             boolean startMuted = isFeedPool || !Prefs.reelsStartWithSound(appCtx);
             com.google.android.gms.ads.VideoOptions videoOptions =
@@ -1227,7 +1237,6 @@ public class AdsConfig {
                                     synchronized (AdsConfig.class) {
                                         if (replacementEarned) return;
                                         replacementEarned=true;
-                                        REQUEST_BUDGET.onImpression(isFeedPool);
                                     }
                                     recordAdImpression(appCtx);
                                     if (isFeedPool) ensureFeedPoolReplenished(appCtx);
@@ -1248,11 +1257,12 @@ public class AdsConfig {
                                         }
                                     }
                                     onNativeAdFailed(appCtx, code, (isFeedPool ? "Feed: " : "Reels: ") + detail);
-                                    // If ad fails, do NOT retry in a loop — record cooldown and let feed/reels show content without ad.
+                                    long failedAt=System.currentTimeMillis();
                                     synchronized (AdsConfig.class) {
-                                        if (isFeedPool) { feedInFlight=0; lastFeedFailAtMs=System.currentTimeMillis(); }
-                                        else { reelsInFlight=0; lastReelsFailAtMs=System.currentTimeMillis(); }
+                                        if (isFeedPool) { feedInFlight=0; lastFeedFailAtMs=failedAt; }
+                                        else { reelsInFlight=0; lastReelsFailAtMs=failedAt; }
                                     }
+                                    schedulePoolRetry(appCtx,isFeedPool,failedAt);
                                     notifyWaitersNoAdYet(isFeedPool);
                                     recoverWaitingSlot(appCtx, isFeedPool);
                                 }
@@ -1263,15 +1273,17 @@ public class AdsConfig {
             // Let the configured ad units and mediation decide eligibility without rotating keywords.
             adLoader.loadAd(new com.google.android.gms.ads.AdRequest.Builder().build());
         } catch (Throwable t) {
+            long failedAt=System.currentTimeMillis();
             synchronized (AdsConfig.class) {
                 if (isFeedPool) {
                     feedInFlight = Math.max(0, feedInFlight - 1);
-                    lastFeedFailAtMs = System.currentTimeMillis();
+                    lastFeedFailAtMs = failedAt;
                 } else {
                     reelsInFlight = Math.max(0, reelsInFlight - 1);
-                    lastReelsFailAtMs = System.currentTimeMillis();
+                    lastReelsFailAtMs = failedAt;
                 }
             }
+            schedulePoolRetry(appCtx,isFeedPool,failedAt);
             notifyWaitersNoAdYet(isFeedPool);
             recoverWaitingSlot(appCtx,isFeedPool);
         }

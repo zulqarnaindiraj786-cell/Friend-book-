@@ -30,9 +30,11 @@ class AdsKeepAskingGuards(unittest.TestCase):
         self.assertIn('callbacks.addAll(FEED_SLOT_WAITERS.values());', notify)
         absent(self, 'failPendingWaiters', self.ads, 'AdsConfig')
 
-    def test_no_periodic_refill_and_impressions_earn_one_request(self):
-        self.assertNotIn('POOL_TOP_UP_INTERVAL_MS', self.ads)
-        self.assertIn('REQUEST_BUDGET.onImpression(isFeedPool)', self.ads)
+    def test_failed_placement_retries_boundedly_while_foregrounded(self):
+        self.assertIn('schedulePoolRetry(appCtx,isFeedPool,failedAt)', self.ads)
+        self.assertIn('FAIL_COOLDOWN_MS', self.ads)
+        self.assertIn('!com.friendbook.social.App.isForeground()', self.ads)
+        self.assertNotIn('REQUEST_BUDGET.onImpression(isFeedPool)', self.ads)
         self.assertIn('if (replacementEarned) return;', self.ads)
 
     def test_the_real_admob_failure_reason_is_stored_and_shown(self):
