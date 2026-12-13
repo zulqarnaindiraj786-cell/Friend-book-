@@ -1331,7 +1331,6 @@ public class ReelsFragment extends Fragment {
                 // Action Listeners: 1-tap adds/removes ONLY currentUserId's reaction; long-press picks any of 6!
                 likeBtnBox.setOnClickListener(v -> {
                     if (reel == null) return;
-                    if(!com.friendbook.social.core.InteractionCooldown.disableBriefly(v))return;
                     Ui.haptic(v);
                     String cur = resolveMyReelReaction(reel);
                     applyReelReaction(cur != null ? null : "like", false);

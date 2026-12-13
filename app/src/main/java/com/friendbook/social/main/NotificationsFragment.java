@@ -304,7 +304,9 @@ public class NotificationsFragment extends Fragment {
             for(DocumentSnapshot doc:docs){
                 Models.Notif n=Models.Notif.fromDoc(doc);
                 if(confirmedReadIds.contains(n.id))n.isRead=true;
-                if((!unreadOnly || !n.isRead) && allowedByPrefs(act,n.type))next.add(n);
+                // Inbox is a history of saved events: local push switches must
+                // never hide rows that the server already committed for this user.
+                if(!unreadOnly || !n.isRead)next.add(n);
             }
             next.sort(java.util.Comparator.comparingLong((Models.Notif n)->n.createdAt).reversed().thenComparing(n->n.id,java.util.Comparator.reverseOrder()));
             if (!next.isEmpty() || error.isEmpty()) adapter.replace(next);
@@ -329,33 +331,6 @@ public class NotificationsFragment extends Fragment {
         chipUnread.setBackground(Ui.round(a, on ? Ui.BLUE : Ui.inputBg(a), 10));
         chipUnread.setTextColor(on ? 0xFFFFFFFF : Ui.sub(a));
         startPages(); // Reset cursor and cache key when the filter changes.
-    }
-
-    /** Settings > Notifications switches define what appears here. */
-    private boolean allowedByPrefs(android.app.Activity a, String type) {
-        if (type == null) return true;
-        switch (type) {
-            case "like":
-            case "reaction":
-            case "reel_like":
-            case "story_reaction":
-            case "comment_like": return com.friendbook.social.core.Prefs.notifLikes(a);
-            case "comment":
-            case "comment_reply":
-            case "reply":
-            case "reel_comment":
-            case "reel_comment_reply": return com.friendbook.social.core.Prefs.notifComments(a);
-            case "friend_request":
-            case "friend_accept": return com.friendbook.social.core.Prefs.notifRequests(a);
-            case "message": return com.friendbook.social.core.Prefs.notifMessages(a);
-            case "mention":
-            case "tag": return com.friendbook.social.core.Prefs.notifMentions(a);
-            case "birthday": return com.friendbook.social.core.Prefs.notifBirthdays(a);
-            case "group": return com.friendbook.social.core.Prefs.notifGroups(a);
-            case "marketplace": return com.friendbook.social.core.Prefs.notifMarketplace(a);
-            case "security": return com.friendbook.social.core.Prefs.notifSecurity(a);
-            default: return true;
-        }
     }
 
     @Override
