@@ -27,9 +27,10 @@ class LikeCommentActions(unittest.TestCase):
   s=(ROOT/'post/PostDetailActivity.java').read_text()
   self.assertIn('if(!currentCommentsActor()){busy=false;return;}',s)
   self.assertIn('if(!currentCommentsActor() || !java.util.Objects.equals(me,Fb.uid()))',s)
- def test_post_like_existing_absolute_state_queue_and_guard_retained(self):
+ def test_post_like_serialized_queue_accepts_rapid_taps_without_throttle(self):
   s=(ROOT/'post/D1Reactions.java').read_text()
-  self.assertIn('InteractionCooldown.acquire(uid,"reaction/"+key)',s)
+  self.assertNotIn('InteractionCooldown.acquire(uid,"reaction/"+key)',s)
+  self.assertIn('if(running!=null){running.add(requested,onlyAdd,toggleAny,render);return;}',s)
   self.assertIn('if(current())sendTarget(target,1)',s)
   q=(ROOT/'post/ReactionWriteQueue.java').read_text()
   self.assertIn('pending.clear()',q)
