@@ -210,7 +210,9 @@ public final class D1Reactions {
  private static void apply(Context context,String collection,String id,String requested,boolean onlyAdd,boolean toggleAny,Runnable render){
   scope();String uid=actor;if(uid==null)return;
   String key=D1Client.key(collection,id);
-  if(!InteractionCooldown.acquire(uid,"reaction/"+key))return;
+  // Do not apply the generic one-second interaction throttle here: reaction
+  // writes are serialized/coalesced below, so rapid like/unlike taps must be
+  // accepted as user intent and reduced to the final desired state.
   PendingReaction running=MUTATIONS.get(key);
   if(running!=null){running.add(requested,onlyAdd,toggleAny,render);return;}
   FAILED.remove(key);
