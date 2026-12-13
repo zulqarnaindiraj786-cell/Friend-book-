@@ -390,7 +390,7 @@ public class CommentsEngine {
             D1Drafts.sending(me,collection,docId,newId);
             com.friendbook.social.core.D1Client.request(collection,docId,"comments","POST",body,null).addOnSuccessListener(data->{
                 D1Drafts.settled(me,collection,docId,newId);
-                D1Drafts.ack(com.friendbook.social.App.instance,me,collection,docId,newId);if(!java.util.Objects.equals(me,Fb.uid()))return;com.friendbook.social.core.Notify.pushCommittedEvents(data);notifyMentionedUsers(local.mentions,docId,local.id);d1Changed(collection,docId,data,"create",newId,baseline);if("posts".equals(collection)&&com.friendbook.social.core.Mentions.hasBulk(local.mentions))com.friendbook.social.push.FCMPush.bulkMention(docId,newId);if(cb!=null)cb.onSaved(newId);
+                D1Drafts.ack(com.friendbook.social.App.instance,me,collection,docId,newId);if(!java.util.Objects.equals(me,Fb.uid()))return;com.friendbook.social.core.Notify.pushCommittedEvents(data);notifyD1CommentRecipients(me,collection,docId,local,data);notifyMentionedUsers(local.mentions,docId,local.id);d1Changed(collection,docId,data,"create",newId,baseline);if("posts".equals(collection)&&com.friendbook.social.core.Mentions.hasBulk(local.mentions))com.friendbook.social.push.FCMPush.bulkMention(docId,newId);if(cb!=null)cb.onSaved(newId);
             }).addOnFailureListener(e->{D1Drafts.settled(me,collection,docId,newId);if(!java.util.Objects.equals(me,Fb.uid()))return;
                 d1Changed(collection,docId,com.friendbook.social.core.D1Client.object("removed",newId));if(cb!=null)cb.onComplete(false,"Comment not confirmed. Use Unsent comments to retry the same draft safely.");});
             return local;
@@ -415,6 +415,23 @@ public class CommentsEngine {
         }).addOnFailureListener(error -> { if(cb!=null) cb.onComplete(false,error.getMessage()); });
 
         return local;
+    }
+
+    /** Idempotent fallback for owner/reply inbox rows if a deployed Worker omits its notification batch. */
+    private static void notifyD1CommentRecipients(String actor,String collection,String postId,
+                                                 Models.Comment comment,org.json.JSONObject response) {
+        if(comment==null || response==null || !java.util.Objects.equals(actor,Fb.uid()))return;
+        boolean reel="reels".equals(collection);
+        String owner=response.optString("owner","");
+        String replyTo=response.optString("replyTo","");
+        String commentType=reel?"reel_comment":"comment";
+        String replyType=reel?"reel_comment_reply":"reply";
+        if(!owner.isEmpty() && !owner.equals(actor))
+            com.friendbook.social.core.Notify.sendForComment(owner,commentType,
+                    Fb.myName()+" commented on your "+(reel?"reel":"post"),collection,postId,comment.id);
+        if(!replyTo.isEmpty() && !replyTo.equals(actor) && !replyTo.equals(owner))
+            com.friendbook.social.core.Notify.sendForComment(replyTo,replyType,
+                    Fb.myName()+" replied to your comment",collection,postId,comment.id);
     }
 
     private static void notifyMentionedUsers(List<Map<String,Object>> mentions,String postId,String commentId) {

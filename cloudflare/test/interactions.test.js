@@ -233,6 +233,7 @@ test('comment @mentions create saved mention inbox events without duplicating ow
   assert.equal(data.notifications.length,2);
   const mentionEvent=data.notifications.find(event=>event.type==='mention');
   assert.equal(mentionEvent.toUserId,'target-user');
+  assert.match(mentionEvent.id,/^mention_/);
   assert.equal(f.sql.prepare("SELECT COUNT(*) n FROM friendbook_cf_firestore_documents WHERE parent_path='notifications'").get().n,2);
 });
 

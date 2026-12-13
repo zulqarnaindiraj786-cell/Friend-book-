@@ -299,6 +299,16 @@ public final class D1Reactions {
     .addOnSuccessListener(data->{
      if(data.optBoolean("notificationCreated") && data.optJSONObject("notification")!=null)
       committedNotification=data.optJSONObject("notification");
+     // Resilient client-side create-only fallback: it uses the same stable
+     // event key as the Worker, so it fills a missing row but cannot duplicate
+     // the transactionally committed notification.
+     String recipient=data.optString("owner",owner);
+     if(target.type!=null && !recipient.isEmpty() && !recipient.equals(uid)
+       && java.util.Objects.equals(uid,Fb.uid())){
+      String eventType="reels".equals(collection)?"reel_like":"like";
+      String subject="reels".equals(collection)?"your reel":"your post";
+      Notify.send(recipient,eventType,Fb.myName()+" liked "+subject,id);
+     }
      if(!current())return;
      JSONArray types=data.optJSONArray("types");
      if(types==null){recover(target,attempt);return;}

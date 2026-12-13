@@ -12,12 +12,12 @@ class PkAndInboxCacheTest(unittest.TestCase):
         self.assertIn('me.equals(pageActor)', friends)
         self.assertIn('.orderBy("createdAt",Query.Direction.DESCENDING)', friends)
 
-    def test_notification_head_forces_server_refresh_after_cache_invalidation_misses(self):
+    def test_notification_head_shows_cache_without_blocking_tab_navigation(self):
         notifications = (JAVA / 'main/NotificationsFragment.java').read_text()
         start = notifications.split('private void startPages(boolean full)', 1)[1].split('private void setUnreadOnly', 1)[0]
+        self.assertIn('pager.startCachedForForeground(15_000L)', start)
         self.assertIn('pager.refreshOnDemand()', start)
-        self.assertIn('Always verify the first page against the server on entry', start)
-        self.assertNotIn('pager.startCachedForForeground(60_000L)', start)
+        self.assertIn('Show the cache immediately on tab return', start)
         self.assertNotIn('pager.start()', start)
         self.assertNotIn('addSnapshotListener', start)
 

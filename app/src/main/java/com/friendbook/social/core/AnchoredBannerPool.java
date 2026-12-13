@@ -26,9 +26,8 @@ public final class AnchoredBannerPool {
         final String unit;
         Placement(String unit) { this.unit = unit; }
     }
-    // Keep two ready/in-flight banner views per active placement so scrolling into
-    // a second slot does not wait for another round trip; never burst beyond this.
-    private static final int PRELOAD = 2;
+    // One screen-owned view per placement keeps request and memory pressure bounded.
+    private static final int PRELOAD = 1;
     private static final long RETRY_MS = 8_000L;
     private static final long LOAD_TIMEOUT_MS = 10_000L;
     private static final long MAX_CACHE_AGE_MS = 45 * 60_000L;

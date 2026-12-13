@@ -16,6 +16,11 @@ class NotificationMentionsCreatedTest(unittest.TestCase):
         self.assertIn('notifyMentionedUsers(local.mentions,docId,local.id)', comments)
         self.assertIn('notifyMentionedUsers(docRef.getId())', post)
         self.assertIn('uid.startsWith("bulk:")', comments)
+        self.assertIn('notifyD1CommentRecipients(me,collection,docId,local,data)', comments)
+        self.assertIn('Notify.sendForComment(owner,commentType', comments)
+        worker = (ROOT / "cloudflare/interactions.js").read_text()
+        self.assertIn("stableEventId('mention_'", worker)
+
 
 
 if __name__ == "__main__":

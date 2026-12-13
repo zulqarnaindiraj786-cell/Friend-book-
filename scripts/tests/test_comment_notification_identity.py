@@ -6,7 +6,9 @@ class CommentNotificationIdentity(unittest.TestCase):
     def test_saved_id_reaches_all_comment_producers(self):
         engine=(JAVA/'post/CommentsEngine.java').read_text()
         self.assertEqual(engine.count('cb.onSaved(newId)'),2)
-        self.assertEqual(engine.count('Notify.sendForComment('),0)
+        self.assertIn('notifyD1CommentRecipients(me,collection,docId,local,data)',engine)
+        self.assertIn('notifyMentionedUsers(local.mentions,docId,local.id)',engine)
+        self.assertEqual(engine.count('Notify.sendForComment('),2)
         self.assertIn('default void onSaved(String commentId) { onComplete(true,null); }',engine)
         self.assertIn('Notify.pushCommittedEvents(data)',engine)
         for file,root in [('post/PostDetailActivity.java','posts'),('reels/ReelCommentsActivity.java','collection')]:

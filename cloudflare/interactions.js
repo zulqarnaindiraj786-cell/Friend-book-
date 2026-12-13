@@ -227,7 +227,11 @@ export async function interactions(request, env, identity, match, authorize = au
         const createdAt=Date.now(),events=[];
         for(const recipient of recipients){
           const eventType=recipient.type==='mention'?'mention':recipient.type.includes('reply')?'reply':'comment';
-          const eventId=await commentNotificationId(identity.uid,recipient.to,eventType,resource,commentId);
+          // Match Android's create-only fallback identity so the persisted D1
+          // event and app-side retry converge on one row rather than diverging.
+          const eventId=recipient.type==='mention'
+            ? await stableEventId('mention_',[identity.uid,recipient.to,`posts/${id}`,commentId])
+            : await commentNotificationId(identity.uid,recipient.to,eventType,resource,commentId);
           events.push({id:eventId,toUserId:recipient.to,fromUserId:identity.uid,fromUserName:context.name||'',
             fromUserPhotoUrl:context.photo||'',type:recipient.type,...(collection==='reels'?{contentType:'reel'}:{}),
             text:recipient.text,postId:id,isRead:false,createdAt});
