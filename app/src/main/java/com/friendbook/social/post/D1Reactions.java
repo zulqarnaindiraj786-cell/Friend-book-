@@ -290,7 +290,9 @@ public final class D1Reactions {
   }
   void sendTarget(ReactionWriteQueue.Target target,int attempt){
    final int generation=GENERATION.getOrDefault(key,0);
-   boolean notifyOwner=Prefs.notifLikes(context) && !owner.isEmpty() && !owner.equals(uid);
+   // Notification preferences belong to the recipient and are applied by the
+   // inbox UI. The actor's local setting must never suppress another user's row.
+   boolean notifyOwner=!owner.isEmpty() && !owner.equals(uid);
    D1Client.requestInteractive(collection,id,"reactions","PUT",D1Client.object("type",target.type,"notify",notifyOwner))
     .addOnSuccessListener(data->{
      if(data.optBoolean("notificationCreated") && data.optJSONObject("notification")!=null)
