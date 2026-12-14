@@ -7,6 +7,8 @@ class NotificationOnDemand(unittest.TestCase):
         self.assertIn('PAGE_SIZE = 10',s)
         self.assertIn('pager.startCachedForForeground(15_000L)',s)
         self.assertIn('pager.refreshOnDemand()',s)
+        self.assertIn('if(sameActor && initialLoaded && pager!=null && pager.isLoading())',s)
+        self.assertNotIn('(!full || pager.isLoading())',s)
         self.assertIn('Show the cache immediately on tab return',s)
         self.assertNotIn('pager.startDelta()',s)
         self.assertNotIn('addSnapshotListener',s)

@@ -277,8 +277,10 @@ public class NotificationsFragment extends Fragment {
         String me=Fb.uid();
         if(me==null || !notificationsStarted || !isAdded() || isHidden() || adapter==null)return;
         boolean sameActor=java.util.Objects.equals(loadedActor,me);
-        if(sameActor && initialLoaded && pager!=null && (!full || pager.isLoading())){
-            if(swipe!=null && !pager.isLoading())swipe.setRefreshing(false);
+        // A completed page must be revalidated when the user returns to this tab;
+        // only suppress duplicate starts while its current bounded page read is active.
+        if(sameActor && initialLoaded && pager!=null && pager.isLoading()){
+            if(swipe!=null)swipe.setRefreshing(false);
             return;
         }
         if(full && !com.friendbook.social.core.InteractionCooldown.acquire(me,"notifications-refresh")){
