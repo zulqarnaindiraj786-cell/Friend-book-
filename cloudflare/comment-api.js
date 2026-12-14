@@ -352,7 +352,7 @@ export async function commentsAPI(request, db, identity, resource, data, context
       selectComment(data.id),
     ];
     for(const event of notificationEvents){
-      const path=`notifications/${event.id}`,serialized=JSON.stringify(event),now=event.createdAt;
+      const path=`notifications/${event.id}`,serialized=JSON.stringify(event),now=event.createdAt?.millis??event.createdAt;
       batch.push(db.prepare(`INSERT INTO friendbook_cf_firestore_documents(path,parent_path,collection_id,doc_id,owner_uid,document_json,create_time,update_time)
         SELECT ?,'notifications','notifications',?,?,?,?,? WHERE EXISTS
           (SELECT 1 FROM friendbook_cf_comments WHERE resource=? AND id=? AND uid=?) AND NOT EXISTS

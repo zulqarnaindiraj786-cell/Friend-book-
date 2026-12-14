@@ -99,6 +99,9 @@ test('reaction action atomically creates one authorized inbox event with its D1 
   assert.equal(data.notification.toUserId,'owner');
   assert.equal(data.notification.fromUserId,identity.uid);
   assert.equal(data.notification.type,'like');
+  assert.equal(data.notification.createdAt.__type,'timestamp');
+  const stored=JSON.parse(f.sql.prepare("SELECT document_json FROM friendbook_cf_firestore_documents WHERE parent_path='notifications'").get().document_json);
+  assert.deepEqual(stored.createdAt,data.notification.createdAt);
   assert.equal(f.sql.prepare("SELECT COUNT(*) n FROM friendbook_cf_firestore_documents WHERE parent_path='notifications'").get().n,1);
   assert.equal(f.sql.prepare("SELECT COUNT(*) n FROM friendbook_cf_documents WHERE collection='notifications'").get().n,0);
   const changes=f.sql.prepare('SELECT total_changes() n').get().n;
@@ -152,6 +155,7 @@ test('comment and recipient/reply inbox events commit in one idempotent D1 batch
   const response=await call(f.env,'comments','POST',{id:'notify-comment',text:'hello',parentId:'parent',notify:true},{authorize});
   assert.equal(response.status,200,response.status===200?'':await response.clone().text());
   const data=await response.json();assert.equal(data.notifications.length,2);
+  assert.ok(data.notifications.every(event=>event.createdAt?.__type==='timestamp' && Number.isFinite(event.createdAt.millis)));
   assert.deepEqual(data.notifications.map(event=>event.toUserId).sort(),['owner','reply-user']);
   assert.equal(f.sql.prepare("SELECT COUNT(*) n FROM friendbook_cf_firestore_documents WHERE parent_path='notifications'").get().n,2);
   assert.equal(f.sql.prepare("SELECT COUNT(*) n FROM friendbook_cf_documents WHERE collection='notifications'").get().n,0);
@@ -232,6 +236,7 @@ test('comment @mentions create saved mention inbox events without duplicating ow
   const data=await response.json();
   assert.equal(data.notifications.length,2);
   const mentionEvent=data.notifications.find(event=>event.type==='mention');
+  assert.equal(mentionEvent.createdAt.__type,'timestamp');
   assert.equal(mentionEvent.toUserId,'target-user');
   assert.match(mentionEvent.id,/^mention_/);
   assert.equal(f.sql.prepare("SELECT COUNT(*) n FROM friendbook_cf_firestore_documents WHERE parent_path='notifications'").get().n,2);

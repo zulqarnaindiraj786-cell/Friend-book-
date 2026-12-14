@@ -224,7 +224,10 @@ export async function interactions(request, env, identity, match, authorize = au
             alreadyNotified.add(to);
           }
         }
-        const createdAt=Date.now(),events=[];
+        // Notification rows are ordered by Firestore type order. Persist an actual
+        // timestamp value (not a JSON number) so new engagement events rank with
+        // existing notification timestamps in the recipient's inbox.
+        const createdAt={__type:'timestamp',millis:Date.now()},events=[];
         for(const recipient of recipients){
           const eventType=recipient.type==='mention'?'mention':recipient.type.includes('reply')?'reply':'comment';
           // Keep this key identical to Android's create-only fallback. Deploy this
@@ -275,7 +278,7 @@ export async function interactions(request, env, identity, match, authorize = au
             fromUserPhotoUrl:context.photo||'',type:collection==='posts'?'like':'reel_like',
             ...(collection==='reels'?{contentType:'reel'}:{}),
             text:`${context.name||''} liked your ${collection==='posts'?'post':'reel'}`,
-            postId:id,isRead:false,createdAt:notificationTime,
+            postId:id,isRead:false,createdAt:{__type:'timestamp',millis:notificationTime},
           }:null;
           const batch=[...writes,db.prepare(`SELECT ${reactionTypesSql} AS types_json`).bind(identity.uid,resource)];
           if(notificationId){
