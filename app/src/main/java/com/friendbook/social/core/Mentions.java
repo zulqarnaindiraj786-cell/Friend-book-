@@ -83,6 +83,9 @@ public final class Mentions {
         while(trim<raw.length() && raw.charAt(trim)<=32) trim++;
         List<Map<String,Object>> result=new ArrayList<>();
         for(Identity span:text.getSpans(0,text.length(),Identity.class)) {
+            // Reply UI may prefill the author's name as ordinary text for context,
+            // but that is not an explicit tagged mention and must not notify them.
+            if(span instanceof ReplyIdentity) continue;
             int start=text.getSpanStart(span),end=text.getSpanEnd(span);
             if(start>=trim && MentionPolicy.valid(raw,start,end,span.label,span.uid) && result.size()<30) {
                 Map<String,Object> m=new HashMap<>(); m.put("uid",span.uid); m.put("label",span.label);

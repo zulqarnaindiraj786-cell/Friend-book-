@@ -20,10 +20,11 @@ public class ReplyMentionTest {
         EditText input=input(); input.setText("Thanks!");
         Mentions.setReplyTarget(input,"comment-author-uid","Ali Khan");
         assertEquals("@Ali Khan Thanks!",input.getText().toString());
+        // Automatically inserted reply context is not an explicit @mention.
         List<Map<String,Object>> saved=Mentions.capture(input);
-        assertEquals(1,saved.size()); assertEquals("comment-author-uid",saved.get(0).get("uid"));
+        assertTrue(saved.isEmpty());
         Spanned rendered=(Spanned)Mentions.styled(input.getText().toString(),saved);
-        assertEquals(1,rendered.getSpans(0,rendered.length(),ClickableSpan.class).length);
+        assertEquals(0,rendered.getSpans(0,rendered.length(),ClickableSpan.class).length);
     }
     @Test public void repeatedReplyDoesNotStackAndSwitchKeepsDraft() {
         EditText input=input(); input.setText("My answer");
