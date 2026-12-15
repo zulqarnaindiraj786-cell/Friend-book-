@@ -110,6 +110,19 @@ test('reaction action atomically creates one authorized inbox event with its D1 
   assert.equal((await retry.json()).notificationCreated,false);
   assert.equal(f.sql.prepare("SELECT COUNT(*) n FROM friendbook_cf_firestore_documents WHERE parent_path='notifications'").get().n,1);
   assert.equal(f.sql.prepare('SELECT total_changes() n').get().n,changes);
+
+  // A later unlike/re-like is a new interaction: refresh the stable inbox row
+  // and unread state, while a retry of the same like above remains a no-op.
+  f.sql.prepare("UPDATE friendbook_cf_firestore_documents SET document_json=json_set(document_json,'$.isRead',true) WHERE parent_path='notifications'").run();
+  const unlike=await call(f.env,'reactions','PUT',{type:null},{query:'?response=reaction&notify=1',authorize});
+  assert.equal(unlike.status,200);
+  assert.equal((await unlike.json()).notificationCreated,undefined);
+  const relike=await call(f.env,'reactions','PUT',{type:'like'},{query:'?response=reaction&notify=1',authorize});
+  assert.equal(relike.status,200);
+  assert.equal((await relike.json()).notificationCreated,true);
+  const refreshed=JSON.parse(f.sql.prepare("SELECT document_json FROM friendbook_cf_firestore_documents WHERE parent_path='notifications'").get().document_json);
+  assert.equal(refreshed.isRead,false);
+  assert.equal(refreshed.createdAt.__type,'timestamp');
 });
 
 test('five ordered quick-tap targets leave one Like and the correct persisted count', async t => {

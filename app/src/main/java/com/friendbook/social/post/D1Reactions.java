@@ -294,8 +294,10 @@ public final class D1Reactions {
    final int generation=GENERATION.getOrDefault(key,0);
    // Notification preferences belong to the recipient and are applied by the
    // inbox UI. The actor's local setting must never suppress another user's row.
-   boolean notifyOwner=!owner.isEmpty() && !owner.equals(uid);
-   D1Client.requestInteractive(collection,id,"reactions","PUT",D1Client.object("type",target.type,"notify",notifyOwner))
+   // The Worker derives the real recipient from the authorized post and
+   // suppresses self-notifications. Do not gate this hint on the cached owner:
+   // cold/partial summaries can omit it and otherwise silently lose likes.
+   D1Client.requestInteractive(collection,id,"reactions","PUT",D1Client.object("type",target.type,"notify",true))
     .addOnSuccessListener(data->{
      if(data.optBoolean("notificationCreated") && data.optJSONObject("notification")!=null)
       committedNotification=data.optJSONObject("notification");

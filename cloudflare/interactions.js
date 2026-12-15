@@ -250,6 +250,7 @@ export async function interactions(request, env, identity, match, authorize = au
         // Missing history already means a known timestamp to reactorsAPI. Keep
         // only legacy explicit unknown markers, and transition them atomically
         // with the reaction when the user performs a fresh action.
+        const reactionTime=Date.now();
         const writes = [
           db.prepare(`INSERT INTO friendbook_cf_reactions(resource,uid,type,updated_at)
             SELECT ?1,?2,?3,?4 WHERE ?3 IS NOT NULL
@@ -259,7 +260,7 @@ export async function interactions(request, env, identity, match, authorize = au
             WHERE friendbook_cf_reactions.type IS NOT excluded.type OR EXISTS (
               SELECT 1 FROM friendbook_cf_reaction_history h WHERE h.resource=excluded.resource AND h.uid=excluded.uid AND h.timestamp_known=0
             )`)
-            .bind(resource, identity.uid, data.type, Date.now()),
+            .bind(resource, identity.uid, data.type, reactionTime),
           db.prepare(`UPDATE friendbook_cf_reaction_history SET timestamp_known=1
             WHERE resource=? AND uid=? AND timestamp_known=0`)
             .bind(resource, identity.uid)
@@ -269,10 +270,10 @@ export async function interactions(request, env, identity, match, authorize = au
           // absolute reaction. The server derives its recipient and sender from
           // the authorized resource/request, never from client-supplied identity.
           const notificationId=new URL(request.url).searchParams.get('notify')==='1'
-            && context.owner && context.owner!==identity.uid
+            && data.type!==null && context.owner && context.owner!==identity.uid
             ? await reactionNotificationId(identity.uid,context.owner,
                 collection==='posts'?'like':'reel_like',id) : null;
-          const notificationTime=Date.now();
+          const notificationTime=reactionTime;
           const notification=notificationId?{
             toUserId:context.owner,fromUserId:identity.uid,fromUserName:context.name||'',
             fromUserPhotoUrl:context.photo||'',type:collection==='posts'?'like':'reel_like',
@@ -284,9 +285,12 @@ export async function interactions(request, env, identity, match, authorize = au
           if(notificationId){
             const path=`notifications/${notificationId}`,serialized=JSON.stringify(notification);
             batch.push(db.prepare(`INSERT INTO friendbook_cf_firestore_documents(path,parent_path,collection_id,doc_id,owner_uid,document_json,create_time,update_time)
-              SELECT ?, 'notifications','notifications',?,?, ?,?,? WHERE NOT EXISTS
-                (SELECT 1 FROM friendbook_cf_firestore_documents WHERE path=?)`)
-              .bind(path,notificationId,identity.uid,serialized,notificationTime,notificationTime,path));
+              VALUES (?,'notifications','notifications',?,?, ?,?,?)
+              ON CONFLICT(path) DO UPDATE SET document_json=excluded.document_json,update_time=excluded.update_time
+              WHERE EXISTS (SELECT 1 FROM friendbook_cf_reactions r WHERE r.resource=? AND r.uid=?
+                AND r.type=? AND r.updated_at=?)`)
+              .bind(path,notificationId,identity.uid,serialized,notificationTime,notificationTime,
+                resource,identity.uid,data.type,reactionTime));
           }
           const results=await db.batch(batch);
           const created=Boolean(notificationId && (results[3]?.meta?.changes??results[3]?.changes)===1);
