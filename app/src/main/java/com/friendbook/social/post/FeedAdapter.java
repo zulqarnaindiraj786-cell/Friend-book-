@@ -101,9 +101,9 @@ public class FeedAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
     private void showFeedBanner(PostVH holder) {
         int position=holder.getBindingAdapterPosition();
         int postIndex=position==RecyclerView.NO_POSITION?-1:postIndexForSlot(position-offset());
-        // Home alternates one banner and one native placement every three posts;
-        // this keeps both formats live without stacking ads in the same interval.
-        if(postIndex<0 || (postIndex+1)%6!=3){feedBanners.clear(holder.feedBanner);return;}
+        // The banner is anchored below every Home post; native placements are
+        // inserted independently after each group of three posts.
+        if(postIndex<0){feedBanners.clear(holder.feedBanner);return;}
         View anchor = holder.inlineCommentsBox.getVisibility() == View.VISIBLE ? holder.inlineCommentsBox : holder.itemView;
         feedBanners.show(holder.feedBanner, holder.bannerPostId, anchor);
     }
@@ -419,7 +419,7 @@ public class FeedAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
 
     // ---- 📢 Google AdMob Feed Native Ad Slots (`ca-app-pub-3387480177023669/4957447582`) ----
     private static final int NATIVE_AD_EVERY_N_POSTS = 3;
-    private int nativeAdEveryNPosts(){return feedBanners==null?NATIVE_AD_EVERY_N_POSTS:6;}
+    private int nativeAdEveryNPosts(){return NATIVE_AD_EVERY_N_POSTS;}
     private int nativeAdStep(){return nativeAdEveryNPosts()+1;}
 
     private String nativeAdUnitId = com.friendbook.social.core.AdsConfig.feedNativeId();

@@ -35,7 +35,7 @@ class AdsFastFirstFillGuards(unittest.TestCase):
         self.assertIn('flushSdkReadyCallbacks();', consent)
         self.assertIn('if (sdkInitCompleted.compareAndSet(false, true))', consent)
 
-    def test_home_alternates_native_and_banner_ads_at_bounded_intervals(self):
+    def test_home_shows_banner_on_each_post_and_native_every_three_posts(self):
         self.assertIn('ConsentManager.ensureInitialized(this)', (JAVA / 'App.java').read_text())
         consent = (JAVA / 'core/ConsentManager.java').read_text()
         main = (JAVA / 'main/MainActivity.java').read_text()
@@ -47,8 +47,9 @@ class AdsFastFirstFillGuards(unittest.TestCase):
         ads = (JAVA / 'core/AdsConfig.java').read_text()
         self.assertIn('public static boolean nativeAdsEnabled() {\n        return masterSwitchEnabled;\n    }', ads)
         feed = (JAVA / 'post/FeedAdapter.java').read_text()
-        self.assertIn('nativeAdEveryNPosts(){return feedBanners==null?NATIVE_AD_EVERY_N_POSTS:6;}', feed)
-        self.assertIn('(postIndex+1)%6!=3', feed)
+        self.assertIn('nativeAdEveryNPosts(){return NATIVE_AD_EVERY_N_POSTS;}', feed)
+        self.assertIn('if(postIndex<0){feedBanners.clear(holder.feedBanner);return;}', feed)
+        self.assertIn('NATIVE_AD_EVERY_N_POSTS = 3', feed)
         self.assertIn('AdsConfig.preloadFeedBatchNow(a, com.friendbook.social.core.AdsConfig.AD_POOL_SIZE)', feed)
         self.assertIn('PRELOAD - ready.size() - loading.size()', pool)
         self.assertIn('RETRY_MS = 8_000L', pool)
