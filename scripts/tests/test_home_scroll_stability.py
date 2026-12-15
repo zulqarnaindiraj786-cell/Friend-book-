@@ -16,4 +16,7 @@ class HomeScrollStability(unittest.TestCase):
         structural = adapter.split('public void setPosts(', 1)[1].split('private static boolean sameReactionsSignature', 1)[0]
         self.assertNotIn('notifyDataSetChanged();', structural)
         self.assertIn('dispatchRowDiff(before,false);', structural)
-        self.assertIn('if (getBindingAdapterPosition()<=first) return;', adapter)
+        self.assertIn('private boolean canExpandWithoutJump(RecyclerView list)', adapter)
+        self.assertIn('return getBindingAdapterPosition()>first;', adapter)
+        self.assertIn('if(!canExpandWithoutJump(currentList)){', adapter)
+        self.assertIn('itemView.postDelayed(this,200L);return;', adapter)

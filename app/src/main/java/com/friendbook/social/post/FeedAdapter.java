@@ -2727,6 +2727,15 @@ public class FeedAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
             boundNativeAdViewTarget = null;
         }
 
+        private boolean canExpandWithoutJump(RecyclerView list) {
+            if (list.getScrollState()!=RecyclerView.SCROLL_STATE_IDLE) return false;
+            if (list.getLayoutManager() instanceof androidx.recyclerview.widget.LinearLayoutManager) {
+                int first=((androidx.recyclerview.widget.LinearLayoutManager)list.getLayoutManager()).findFirstVisibleItemPosition();
+                return getBindingAdapterPosition()>first;
+            }
+            return true;
+        }
+
         private void collapse() {
             itemView.setVisibility(View.GONE);
             ViewGroup.LayoutParams lp = itemView.getLayoutParams();
@@ -2823,10 +2832,10 @@ public class FeedAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
                 // above the reading anchor. The ad remains assigned for the next bind.
                 if (!(itemView.getParent() instanceof RecyclerView)) return;
                 RecyclerView list=(RecyclerView)itemView.getParent();
-                if (list.getScrollState()!=RecyclerView.SCROLL_STATE_IDLE) {
+                if (!canExpandWithoutJump(list)) {
                     // AdsConfig has assigned this ad to the slot already. Keep
-                    // waiting for the gesture to finish instead of dropping the
-                    // callback and leaving this collapsed slot blank until reuse.
+                    // waiting until scrolling settles and the slot is below the
+                    // reading anchor instead of dropping the fill callback.
                     Runnable retryBind=new Runnable(){
                         @Override public void run(){
                             if(mySeq!=requestSeq || !itemView.isAttachedToWindow()
@@ -2834,7 +2843,7 @@ public class FeedAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
                                     || !com.friendbook.social.core.ConsentManager.canRequestAds(ctx))return;
                             if(!(itemView.getParent() instanceof RecyclerView))return;
                             RecyclerView currentList=(RecyclerView)itemView.getParent();
-                            if(currentList.getScrollState()!=RecyclerView.SCROLL_STATE_IDLE){
+                            if(!canExpandWithoutJump(currentList)){
                                 itemView.postDelayed(this,200L);return;
                             }
                             loadFreshFeedNativeAd(rawUnitId,slotOrdinal,preserveExistingSlotAd);
