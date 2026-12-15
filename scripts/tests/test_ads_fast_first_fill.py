@@ -35,7 +35,7 @@ class AdsFastFirstFillGuards(unittest.TestCase):
         self.assertIn('flushSdkReadyCallbacks();', consent)
         self.assertIn('if (sdkInitCompleted.compareAndSet(false, true))', consent)
 
-    def test_only_screen_owned_banners_preload_for_home_and_reels(self):
+    def test_home_alternates_native_and_banner_ads_at_bounded_intervals(self):
         self.assertIn('ConsentManager.ensureInitialized(this)', (JAVA / 'App.java').read_text())
         consent = (JAVA / 'core/ConsentManager.java').read_text()
         main = (JAVA / 'main/MainActivity.java').read_text()
@@ -46,6 +46,10 @@ class AdsFastFirstFillGuards(unittest.TestCase):
         self.assertIn('One screen-owned view per placement', pool)
         ads = (JAVA / 'core/AdsConfig.java').read_text()
         self.assertIn('public static boolean nativeAdsEnabled() {\n        return masterSwitchEnabled;\n    }', ads)
+        feed = (JAVA / 'post/FeedAdapter.java').read_text()
+        self.assertIn('nativeAdEveryNPosts(){return feedBanners==null?NATIVE_AD_EVERY_N_POSTS:6;}', feed)
+        self.assertIn('(postIndex+1)%6!=3', feed)
+        self.assertIn('AdsConfig.preloadFeedBatchNow(a, com.friendbook.social.core.AdsConfig.AD_POOL_SIZE)', feed)
         self.assertIn('PRELOAD - ready.size() - loading.size()', pool)
         self.assertIn('RETRY_MS = 8_000L', pool)
         self.assertIn('LOAD_TIMEOUT_MS = 10_000L', pool)
