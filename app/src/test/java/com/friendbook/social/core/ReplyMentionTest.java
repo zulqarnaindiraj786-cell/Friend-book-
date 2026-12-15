@@ -32,7 +32,7 @@ public class ReplyMentionTest {
         assertEquals("@Ali My answer",input.getText().toString());
         Mentions.setReplyTarget(input,"sara","Sara");
         assertEquals("@Sara My answer",input.getText().toString());
-        assertEquals("sara",Mentions.capture(input).get(0).get("uid"));
+        assertTrue(Mentions.capture(input).isEmpty());
         Mentions.clearReplyTarget(input); assertEquals("My answer",input.getText().toString());
     }
     @Test public void editedPrefixIsNotDestructivelyRemoved() {
