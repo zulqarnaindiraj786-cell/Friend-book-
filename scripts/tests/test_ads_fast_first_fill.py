@@ -59,6 +59,13 @@ class AdsFastFirstFillGuards(unittest.TestCase):
         self.assertIn('FEED("ca-app-pub-3387480177023669/8179691467")', pool)
         self.assertIn('REELS("ca-app-pub-3387480177023669/5275819818")', pool)
 
+    def test_native_ad_waiter_does_not_drop_a_fill_during_a_scroll_gesture(self):
+        feed = (JAVA / 'post/FeedAdapter.java').read_text()
+        callback = feed.split('registerFeedSlotWaiter(slotOrdinal, readyAd -> {', 1)[1].split('});', 1)[0]
+        self.assertIn('postDelayed(this,200L)', callback)
+        self.assertIn('loadFreshFeedNativeAd(rawUnitId,slotOrdinal,preserveExistingSlotAd)', callback)
+        self.assertNotIn('if (list.getScrollState()!=RecyclerView.SCROLL_STATE_IDLE) return;', callback)
+
     def test_banner_slots_are_separate_from_post_and_reel_controls(self):
         feed = (JAVA / 'post/FeedAdapter.java').read_text()
         self.assertLess(feed.index('card.addView(inlineCommentsBox'), feed.index('card.addView(feedBanner'))

@@ -2823,10 +2823,25 @@ public class FeedAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
                 // above the reading anchor. The ad remains assigned for the next bind.
                 if (!(itemView.getParent() instanceof RecyclerView)) return;
                 RecyclerView list=(RecyclerView)itemView.getParent();
-                if (list.getScrollState()!=RecyclerView.SCROLL_STATE_IDLE) return;
-                if (list.getLayoutManager() instanceof androidx.recyclerview.widget.LinearLayoutManager) {
-                    int first=((androidx.recyclerview.widget.LinearLayoutManager)list.getLayoutManager()).findFirstVisibleItemPosition();
-                    if (getBindingAdapterPosition()<=first) return;
+                if (list.getScrollState()!=RecyclerView.SCROLL_STATE_IDLE) {
+                    // AdsConfig has assigned this ad to the slot already. Keep
+                    // waiting for the gesture to finish instead of dropping the
+                    // callback and leaving this collapsed slot blank until reuse.
+                    Runnable retryBind=new Runnable(){
+                        @Override public void run(){
+                            if(mySeq!=requestSeq || !itemView.isAttachedToWindow()
+                                    || !com.friendbook.social.core.AdsConfig.nativeAdsEnabled()
+                                    || !com.friendbook.social.core.ConsentManager.canRequestAds(ctx))return;
+                            if(!(itemView.getParent() instanceof RecyclerView))return;
+                            RecyclerView currentList=(RecyclerView)itemView.getParent();
+                            if(currentList.getScrollState()!=RecyclerView.SCROLL_STATE_IDLE){
+                                itemView.postDelayed(this,200L);return;
+                            }
+                            loadFreshFeedNativeAd(rawUnitId,slotOrdinal,preserveExistingSlotAd);
+                        }
+                    };
+                    itemView.postDelayed(retryBind,200L);
+                    return;
                 }
                 currentNativeAd = readyAd;
                 expand(ctx);
