@@ -44,12 +44,21 @@ jobs:
           gradle-version: '8.11.1'
 
       - name: Build debug APK
+        id: build
         run: |
           set +e
           ./gradlew -p simple-counter :app:assembleDebug --no-daemon > "$RUNNER_TEMP/counter-gradle.log" 2>&1
           result=$?
           tail -100 "$RUNNER_TEMP/counter-gradle.log"
+          if [ "$result" -ne 0 ]; then
+            SUMMARY="$(grep -E 'What went wrong:|Could not|e: |error:|Minimum supported Gradle|requires Gradle' "$RUNNER_TEMP/counter-gradle.log" | tail -1 | tr '\n' ' ' | cut -c1-120)"
+            echo "summary=${SUMMARY:-Gradle failed; inspect uploaded diagnostic log}" >> "$GITHUB_OUTPUT"
+          fi
           exit "$result"
+
+      - name: Report concise build failure
+        if: failure() && steps.build.outputs.summary != ''
+        run: echo "::error::${{ steps.build.outputs.summary }}"
 
       - name: Verify manifest has no permissions
         run: |
