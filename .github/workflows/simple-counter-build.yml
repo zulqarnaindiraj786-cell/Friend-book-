@@ -24,8 +24,18 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
+      - name: Install Android SDK 35 platform and build tools
+        run: |
+          echo "ANDROID_HOME=${ANDROID_HOME:-unset}"
+          SDKM="$(command -v sdkmanager || ls \"${ANDROID_HOME:-/usr/local/lib/android/sdk}/cmdline-tools/latest/bin/sdkmanager\" 2>/dev/null || true)"
+          test -n "$SDKM" || { echo 'Android SDK manager is missing on runner'; exit 1; }
+          yes | "$SDKM" --licenses >/dev/null 2>&1 || true
+          "$SDKM" 'platforms;android-35' 'build-tools;35.0.0'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
 
       - name: Build debug APK
         run: ./gradlew -p simple-counter :app:assembleDebug --no-daemon
