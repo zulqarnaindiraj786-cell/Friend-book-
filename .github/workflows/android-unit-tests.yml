@@ -11,6 +11,7 @@ on:
       - 'app/src/main/java/com/friendbook/social/d1/**'
       - 'app/src/main/java/**'
       - 'app/build.gradle'
+      - 'simple-counter/**'
 concurrency:
   group: friendbook-android-unit-tests
   cancel-in-progress: true
@@ -73,6 +74,17 @@ jobs:
             echo '::notice::On-demand document tests passed: no per-second document reads and no fixed-rate polling loops.'
           fi
           exit "$RESULT"
+
+      - name: Build offline Counter APK with warmed Android toolchain
+        run: gradle -p simple-counter :app:assembleDebug --no-daemon --console=plain
+
+      - name: Upload installable Counter APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: simple-counter-debug-apk
+          path: simple-counter/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 30
 
       - name: Publish unit test results
         if: always()
