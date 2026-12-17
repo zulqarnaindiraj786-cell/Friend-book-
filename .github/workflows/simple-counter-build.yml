@@ -47,11 +47,12 @@ jobs:
         id: build
         run: |
           set +e
-          ./gradlew -p simple-counter :app:assembleDebug --no-daemon > "$RUNNER_TEMP/counter-gradle.log" 2>&1
+          ./gradlew -p simple-counter :app:assembleDebug --no-daemon --stacktrace > "$RUNNER_TEMP/counter-gradle.log" 2>&1
           result=$?
           tail -100 "$RUNNER_TEMP/counter-gradle.log"
           if [ "$result" -ne 0 ]; then
-            SUMMARY="$(grep -E 'Execution failed|Could not|What went wrong:|e: |error:|Minimum supported Gradle|requires Gradle|^\* What|^> ' "$RUNNER_TEMP/counter-gradle.log" | tail -4 | tr '\n' ' ' | cut -c1-450)"
+            SUMMARY="$(sed -n '/^\* What went wrong:/,+8p' "$RUNNER_TEMP/counter-gradle.log" | tr '\n' ' ' | cut -c1-450)"
+            [ -n "$SUMMARY" ] || SUMMARY="$(grep -E '^Caused by:|^Execution failed|^Could not|^e: |^error:|Minimum supported Gradle|requires Gradle' "$RUNNER_TEMP/counter-gradle.log" | tail -4 | tr '\n' ' ' | cut -c1-450)"
             echo "summary=${SUMMARY:-Gradle failed; inspect uploaded diagnostic log}" >> "$GITHUB_OUTPUT"
           fi
           exit "$result"
