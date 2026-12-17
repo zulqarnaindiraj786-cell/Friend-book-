@@ -4,6 +4,8 @@ import android.app.Activity
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.net.Uri
+import android.content.Intent
 import android.os.Bundle
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
@@ -13,6 +15,10 @@ import android.widget.LinearLayout
 import android.widget.TextView
 
 class MainActivity : Activity() {
+    private companion object {
+        const val PRIVACY_POLICY_URL = "https://telegra.ph/Privacy-Policy-for-Number-Counter-12-17"
+    }
+
     private var count = 0
     private lateinit var number: TextView
 
@@ -96,6 +102,21 @@ class MainActivity : Activity() {
         })
         page.addView(controls, LinearLayout.LayoutParams(-1, dp(64)).apply {
             topMargin = dp(18)
+        })
+
+        val privacyPolicy = TextView(this).apply {
+            text = "Privacy Policy"
+            textSize = 14f
+            setTextColor(Color.rgb(49, 87, 213))
+            gravity = Gravity.CENTER
+            isClickable = true
+            isFocusable = true
+            setOnClickListener {
+                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(PRIVACY_POLICY_URL)))
+            }
+        }
+        page.addView(privacyPolicy, LinearLayout.LayoutParams(-1, dp(48)).apply {
+            topMargin = dp(16)
         })
 
         setContentView(page)
