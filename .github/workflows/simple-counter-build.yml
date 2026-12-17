@@ -1,0 +1,49 @@
+name: Build Simple Counter APK
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'simple-counter/**'
+      - '.github/workflows/simple-counter-build.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  build-debug-apk:
+    name: Build offline Counter APK
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Build debug APK
+        run: ./gradlew -p simple-counter :app:assembleDebug --no-daemon
+
+      - name: Verify manifest has no permissions
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          manifest = Path('simple-counter/app/src/main/AndroidManifest.xml').read_text()
+          assert 'uses-permission' not in manifest
+          assert 'INTERNET' not in manifest
+          print('Manifest declares no permissions.')
+          PY
+
+      - name: Upload installable APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: simple-counter-debug-apk
+          path: simple-counter/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 30
