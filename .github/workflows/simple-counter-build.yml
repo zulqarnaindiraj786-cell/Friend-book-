@@ -27,8 +27,14 @@ jobs:
       - name: Install Android SDK 35 platform and build tools
         run: |
           echo "ANDROID_HOME=${ANDROID_HOME:-unset}"
-          SDKM="$(command -v sdkmanager || ls \"${ANDROID_HOME:-/usr/local/lib/android/sdk}/cmdline-tools/latest/bin/sdkmanager\" 2>/dev/null || true)"
-          test -n "$SDKM" || { echo 'Android SDK manager is missing on runner'; exit 1; }
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          SDKM="$(command -v sdkmanager || true)"
+          if [ -z "$SDKM" ] && [ -d "$SDK_ROOT/cmdline-tools" ]; then
+            SDKM="$(find "$SDK_ROOT/cmdline-tools" -type f -name sdkmanager -print -quit)"
+          fi
+          if [ -z "$SDKM" ] && [ -d "$SDK_ROOT/tools/bin" ]; then SDKM="$SDK_ROOT/tools/bin/sdkmanager"; fi
+          test -n "$SDKM" && test -x "$SDKM" || { echo 'Android SDK manager is missing on runner'; ls -la "$SDK_ROOT" || true; exit 1; }
+          echo "Using SDK manager at $SDKM"
           yes | "$SDKM" --licenses >/dev/null 2>&1 || true
           "$SDKM" 'platforms;android-35' 'build-tools;35.0.0'
 
