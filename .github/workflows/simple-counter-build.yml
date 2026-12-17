@@ -44,7 +44,12 @@ jobs:
           gradle-version: '8.11.1'
 
       - name: Build debug APK
-        run: ./gradlew -p simple-counter :app:assembleDebug --no-daemon
+        run: |
+          set +e
+          ./gradlew -p simple-counter :app:assembleDebug --no-daemon > "$RUNNER_TEMP/counter-gradle.log" 2>&1
+          result=$?
+          tail -100 "$RUNNER_TEMP/counter-gradle.log"
+          exit "$result"
 
       - name: Verify manifest has no permissions
         run: |
