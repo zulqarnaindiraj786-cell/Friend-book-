@@ -1,6 +1,6 @@
 # Simple Counter (Android / Kotlin)
 
-A tiny single-screen counter. It works offline, stores no counter history, and requests no Android permissions. Button taps use Android's built-in haptic feedback API (no vibration permission required).
+A tiny single-screen counter targeting Android API 36. It works offline, stores no counter history, and requests no Android permissions. Button taps use Android's built-in haptic feedback API (no vibration permission required).
 
 ## Build a debug APK
 
