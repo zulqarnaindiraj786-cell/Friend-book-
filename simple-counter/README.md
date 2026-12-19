@@ -1,4 +1,4 @@
-# Simple Counter (Android / Kotlin)
+# Number Counter (Android / Kotlin)
 
 A tiny single-screen counter targeting Android API 36. It works offline, stores no counter history, and requests no Android permissions. Button taps use Android's built-in haptic feedback API (no vibration permission required); users can toggle haptics in Settings. The app includes a link to the [Privacy Policy](https://telegra.ph/Privacy-Policy-for-Number-Counter-12-17).
 
@@ -12,4 +12,4 @@ From the repository root, with JDK 17 and Android SDK 36 installed:
 
 APK output: `simple-counter/app/build/outputs/apk/debug/app-debug.apk`.
 
-For Google Play, create and use a separate application ID and signing key. Store signing credentials in GitHub Actions Secrets, never in source control. Passing an Android build does not guarantee Play approval; follow Play Console's current target API, Data safety, content, testing and account requirements.
+For Play Console readiness notes and the remaining publisher-side steps, see [PLAY_CONSOLE.md](PLAY_CONSOLE.md). The current application ID is `com.ztstudio.numbercounter`; confirm it is the desired permanent ID before the first Play upload. The debug APK is for device testing only. A Play release needs a signed Android App Bundle (AAB) and publisher-side Console declarations. A successful build does not guarantee Google approval.
