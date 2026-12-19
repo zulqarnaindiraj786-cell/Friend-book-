@@ -1,6 +1,6 @@
 # Simple Counter (Android / Kotlin)
 
-A tiny single-screen counter targeting Android API 36. It works offline, stores no counter history, and requests no Android permissions. Button taps use Android's built-in haptic feedback API (no vibration permission required). The app includes a link to the [Privacy Policy](https://telegra.ph/Privacy-Policy-for-Number-Counter-12-17).
+A tiny single-screen counter targeting Android API 36. It works offline, stores no counter history, and requests no Android permissions. Button taps use Android's built-in haptic feedback API (no vibration permission required); users can toggle haptics in Settings. The app includes a link to the [Privacy Policy](https://telegra.ph/Privacy-Policy-for-Number-Counter-12-17).
 
 ## Build a debug APK
 

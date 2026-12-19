@@ -1,6 +1,7 @@
 package app.simplecounter
 
 import android.app.Activity
+import android.app.AlertDialog
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -11,6 +12,7 @@ import android.view.Gravity
 import android.view.HapticFeedbackConstants
 import android.view.View
 import android.widget.Button
+import android.widget.CheckBox
 import android.widget.LinearLayout
 import android.widget.TextView
 
@@ -20,6 +22,7 @@ class MainActivity : Activity() {
     }
 
     private var count = 0
+    private var hapticsEnabled = true
     private lateinit var number: TextView
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -28,6 +31,7 @@ class MainActivity : Activity() {
         window.navigationBarColor = Color.rgb(246, 247, 251)
         window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or
             View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+        hapticsEnabled = getPreferences(MODE_PRIVATE).getBoolean("haptics_enabled", true)
         buildScreen()
     }
 
@@ -39,13 +43,30 @@ class MainActivity : Activity() {
             setBackgroundColor(Color.rgb(246, 247, 251))
         }
 
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
         val title = TextView(this).apply {
             text = "Simple Counter"
             textSize = 18f
-            setTextColor(Color.rgb(93, 101, 122))
-            gravity = Gravity.CENTER
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            setTextColor(Color.rgb(65, 74, 98))
+            gravity = Gravity.CENTER_VERTICAL
         }
-        page.addView(title, matchWrap())
+        header.addView(title, LinearLayout.LayoutParams(0, dp(48), 1f))
+        val settings = TextView(this).apply {
+            text = "⚙"
+            textSize = 23f
+            setTextColor(Color.rgb(65, 74, 98))
+            gravity = Gravity.CENTER
+            contentDescription = "Settings"
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { showSettings() }
+        }
+        header.addView(settings, LinearLayout.LayoutParams(dp(48), dp(48)))
+        page.addView(header, matchWrap())
 
         number = TextView(this).apply {
             text = count.toString()
@@ -122,8 +143,48 @@ class MainActivity : Activity() {
         setContentView(page)
     }
 
+    private fun showSettings() {
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(24), dp(8), dp(24), dp(4))
+        }
+        val haptics = CheckBox(this).apply {
+            text = "Haptic feedback on button taps"
+            isChecked = hapticsEnabled
+            setOnCheckedChangeListener { _, enabled ->
+                hapticsEnabled = enabled
+                getPreferences(MODE_PRIVATE).edit().putBoolean("haptics_enabled", enabled).apply()
+            }
+        }
+        content.addView(haptics, matchWrap())
+        val about = TextView(this).apply {
+            text = "Number Counter  •  Version 1.0\nWorks offline. Your count stays on this screen and is not collected."
+            textSize = 14f
+            setTextColor(Color.rgb(93, 101, 122))
+            setPadding(0, dp(12), 0, dp(12))
+        }
+        content.addView(about, matchWrap())
+        val privacy = TextView(this).apply {
+            text = "View Privacy Policy"
+            textSize = 15f
+            setTextColor(Color.rgb(49, 87, 213))
+            isClickable = true
+            isFocusable = true
+            setPadding(0, dp(8), 0, dp(8))
+            setOnClickListener {
+                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(PRIVACY_POLICY_URL)))
+            }
+        }
+        content.addView(privacy, matchWrap())
+        AlertDialog.Builder(this)
+            .setTitle("Settings")
+            .setView(content)
+            .setPositiveButton("Done", null)
+            .show()
+    }
+
     private fun tap(view: View, update: () -> Unit) {
-        view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+        if (hapticsEnabled) view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
         update()
         number.text = count.toString()
         number.contentDescription = "Counter value: $count"
