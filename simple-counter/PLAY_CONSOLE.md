@@ -7,7 +7,7 @@ This checklist records what the app bundle/source currently supports. It does no
 - Target and compile SDK: API 36; min SDK: API 23.
 - Requests no Android permissions. The launcher manifest is checked in CI for permissions.
 - No account, ads, analytics SDK, network client, cloud sync, or database.
-- The counter value exists in the current screen only. The haptics preference is stored locally on-device in app preferences; it is not sent off-device.
+- Supports up to 20 named counters, locally saved counts, configurable tap steps, reset confirmation, and undo for the last change. Counter values and haptics preferences stay in app-private on-device preferences and are never sent off-device.
 - Privacy Policy opens from the app and is also hosted at: https://telegra.ph/Privacy-Policy-for-Number-Counter-12-17
 - Confirm the policy contact email is monitored and keep the policy accurate if app behavior or included SDKs change.
 
@@ -18,7 +18,7 @@ This checklist records what the app bundle/source currently supports. It does no
 3. Complete Data safety accurately for the exact release artifact and all SDKs. With the current source and no bundled data-collecting SDKs, the expected declaration is no data collected or shared; re-check the merged release manifest and dependency list before submitting.
 4. Complete the app-content declarations (including ads, target audience, content rating, app access, and any other Console prompts) truthfully for the publisher's intended audience and release.
 5. Provide a store listing, required screenshots, support contact, and a high-resolution store icon. The launcher icon in this project is not a substitute for the separate store-listing icon or screenshots.
-6. Build a release Android App Bundle (AAB), sign it with the publisher's upload key, and use Play App Signing as prompted by the Console. The CI debug APK is for device testing, not a Play release upload. The optional workflow `.github/workflows/simple-counter-signed-release.yml` builds a signed AAB after these repository Actions secrets are configured: `ANDROID_UPLOAD_KEYSTORE_BASE64` (base64 of the JKS `.jks` file), `ANDROID_KEYSTORE_PASSWORD`. Never commit the key or passwords.
+6. Build a release Android App Bundle (AAB), sign it with the publisher's upload key, and use Play App Signing as prompted by the Console. The CI debug APK is for device testing, not a Play release upload. The release workflow provides a signed APK for device installation and signed AAB for Play. The optional workflow `.github/workflows/simple-counter-signed-release.yml` builds a signed AAB after these repository Actions secrets are configured: `ANDROID_UPLOAD_KEYSTORE_BASE64` (base64 of the JKS `.jks` file), `ANDROID_KEYSTORE_PASSWORD`. Never commit the key or passwords.
 7. Finish any testing or verification steps shown for the specific Play developer account. Requirements can vary by account and region.
 
 A technically compliant app can still be rejected after review. Google makes the final decision; neither the app build nor this checklist guarantees acceptance.
