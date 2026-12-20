@@ -92,7 +92,7 @@ jobs:
           set -eu
           test -n "$ANDROID_UPLOAD_STORE_PASSWORD" || { echo 'Missing ANDROID_KEYSTORE_PASSWORD secret' >&2; exit 1; }
           set +e
-          ./gradlew -p simple-counter :app:bundleRelease --no-daemon --stacktrace > "$RUNNER_TEMP/number-counter-gradle.log" 2>&1
+          ./gradlew -p simple-counter :app:assembleRelease :app:bundleRelease --no-daemon --stacktrace > "$RUNNER_TEMP/number-counter-gradle.log" 2>&1
           result=$?
           if [ "$result" -eq 0 ]; then
             tail -30 "$RUNNER_TEMP/number-counter-gradle.log"
@@ -110,7 +110,9 @@ jobs:
       - name: Upload signed AAB
         uses: actions/upload-artifact@v4
         with:
-          name: number-counter-signed-aab
-          path: simple-counter/app/build/outputs/bundle/release/app-release.aab
+          name: number-counter-signed-apk-and-aab
+          path: |
+            simple-counter/app/build/outputs/apk/release/app-release.apk
+            simple-counter/app/build/outputs/bundle/release/app-release.aab
           if-no-files-found: error
           retention-days: 14
