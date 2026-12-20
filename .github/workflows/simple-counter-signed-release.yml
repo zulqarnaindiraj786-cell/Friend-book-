@@ -47,7 +47,7 @@ jobs:
         env:
           ANDROID_UPLOAD_KEYSTORE_BASE64: ${{ secrets.ANDROID_UPLOAD_KEYSTORE_BASE64 }}
           ANDROID_UPLOAD_STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          ANDROID_UPLOAD_KEY_PASSWORD: ${{ secrets.ANDROID_UPLOAD_KEY_PASSWORD }}
+          ANDROID_UPLOAD_KEY_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_UPLOAD_KEY_ALIAS: number-counter-upload
         run: |
           set -eu
@@ -86,12 +86,11 @@ jobs:
         env:
           ANDROID_UPLOAD_KEYSTORE_PATH: ${{ runner.temp }}/number-counter-upload.jks
           ANDROID_UPLOAD_STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          ANDROID_UPLOAD_KEY_PASSWORD: ${{ secrets.ANDROID_UPLOAD_KEY_PASSWORD }}
+          ANDROID_UPLOAD_KEY_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_UPLOAD_KEY_ALIAS: number-counter-upload
         run: |
           set -eu
           test -n "$ANDROID_UPLOAD_STORE_PASSWORD" || { echo 'Missing ANDROID_KEYSTORE_PASSWORD secret' >&2; exit 1; }
-          test -n "$ANDROID_UPLOAD_KEY_PASSWORD" || { echo 'Missing ANDROID_UPLOAD_KEY_PASSWORD secret' >&2; exit 1; }
           set +e
           ./gradlew -p simple-counter :app:bundleRelease --no-daemon --stacktrace > "$RUNNER_TEMP/number-counter-gradle.log" 2>&1
           result=$?
