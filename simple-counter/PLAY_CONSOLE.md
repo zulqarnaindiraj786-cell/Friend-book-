@@ -22,3 +22,7 @@ This checklist records what the app bundle/source currently supports. It does no
 7. Finish any testing or verification steps shown for the specific Play developer account. Requirements can vary by account and region.
 
 A technically compliant app can still be rejected after review. Google makes the final decision; neither the app build nor this checklist guarantees acceptance.
+
+## Signing troubleshooting
+
+The signed-release workflow validates the JKS and alias before Gradle. If that check fails, verify the local keystore with `keytool -list -v -keystore number-counter-upload.jks -storetype JKS`, then update the corresponding Actions secrets. Do not paste keystore or password values into issues, logs, or chat.

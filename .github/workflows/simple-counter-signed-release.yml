@@ -7,6 +7,7 @@ on:
       - arena/b52bc74d-friend-book
     paths:
       - 'simple-counter/app/build.gradle'
+      - 'simple-counter/PLAY_CONSOLE.md'
       - '.github/workflows/simple-counter-signed-release.yml'
 
 permissions:
@@ -55,6 +56,14 @@ jobs:
           fi
           printf '%s' "$ANDROID_UPLOAD_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/number-counter-upload.jks"
           chmod 600 "$RUNNER_TEMP/number-counter-upload.jks"
+          if [ -z "$ANDROID_UPLOAD_STORE_PASSWORD" ]; then
+            echo '::error title=Missing secret::ANDROID_UPLOAD_STORE_PASSWORD is empty or unavailable to this workflow.'
+            exit 1
+          fi
+          if [ -z "$ANDROID_UPLOAD_KEY_ALIAS" ]; then
+            echo '::error title=Missing secret::ANDROID_UPLOAD_KEY_ALIAS is empty or unavailable to this workflow.'
+            exit 1
+          fi
           if ! keytool -list -keystore "$RUNNER_TEMP/number-counter-upload.jks" -storepass "$ANDROID_UPLOAD_STORE_PASSWORD" > "$RUNNER_TEMP/keystore-list.txt" 2>/dev/null; then
             echo '::error title=Keystore validation failed::The decoded file is not a readable JKS with the configured store password. Check the Base64 and ANDROID_UPLOAD_STORE_PASSWORD secrets.'
             exit 1
