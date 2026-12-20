@@ -16,6 +16,26 @@ android {
         jvmTarget = '17'
     }
 
+    signingConfigs {
+        release {
+            def signingFile = System.getenv('ANDROID_UPLOAD_KEYSTORE_PATH')
+            if (signingFile != null) {
+                storeFile file(signingFile)
+                storeType 'PKCS12'
+                storePassword System.getenv('ANDROID_UPLOAD_STORE_PASSWORD')
+                keyAlias System.getenv('ANDROID_UPLOAD_KEY_ALIAS')
+                keyPassword System.getenv('ANDROID_UPLOAD_KEY_PASSWORD')
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            signingConfig signingConfigs.release
+            minifyEnabled false
+        }
+    }
+
     defaultConfig {
         applicationId 'com.ztstudio.numbercounter'
         minSdk 23
