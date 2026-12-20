@@ -2,6 +2,12 @@ name: Build signed Number Counter AAB
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - arena/b52bc74d-friend-book
+    paths:
+      - 'simple-counter/app/build.gradle'
+      - '.github/workflows/simple-counter-signed-release.yml'
 
 permissions:
   contents: read
