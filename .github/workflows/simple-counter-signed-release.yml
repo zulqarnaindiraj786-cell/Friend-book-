@@ -65,7 +65,19 @@ jobs:
           test -n "$ANDROID_UPLOAD_STORE_PASSWORD" || { echo 'Missing ANDROID_UPLOAD_STORE_PASSWORD secret' >&2; exit 1; }
           test -n "$ANDROID_UPLOAD_KEY_PASSWORD" || { echo 'Missing ANDROID_UPLOAD_KEY_PASSWORD secret' >&2; exit 1; }
           test -n "$ANDROID_UPLOAD_KEY_ALIAS" || { echo 'Missing ANDROID_UPLOAD_KEY_ALIAS secret' >&2; exit 1; }
-          ./gradlew -p simple-counter :app:bundleRelease --no-daemon
+          set +e
+          ./gradlew -p simple-counter :app:bundleRelease --no-daemon --stacktrace > "$RUNNER_TEMP/number-counter-gradle.log" 2>&1
+          result=$?
+          if [ "$result" -eq 0 ]; then
+            tail -30 "$RUNNER_TEMP/number-counter-gradle.log"
+            exit 0
+          fi
+          echo 'Gradle release build failed. Relevant diagnostic:'
+          grep -E '^FAILURE:|^\* What went wrong:|^Caused by:|^Execution failed|^e: |^error:' "$RUNNER_TEMP/number-counter-gradle.log" | tail -15 || true
+          echo 'See the full job log in GitHub Actions for details; secrets are not printed by this workflow.'
+          echo '### Signed AAB build failed' >> "$GITHUB_STEP_SUMMARY"
+          grep -E '^FAILURE:|^\* What went wrong:|^Caused by:|^Execution failed|^e: |^error:' "$RUNNER_TEMP/number-counter-gradle.log" | tail -15 >> "$GITHUB_STEP_SUMMARY" || true
+          exit "$result"
 
       - name: Upload signed AAB
         uses: actions/upload-artifact@v4
