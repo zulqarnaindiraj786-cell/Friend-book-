@@ -47,6 +47,7 @@ jobs:
         env:
           ANDROID_UPLOAD_KEYSTORE_BASE64: ${{ secrets.ANDROID_UPLOAD_KEYSTORE_BASE64 }}
           ANDROID_UPLOAD_STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_UPLOAD_KEY_PASSWORD: ${{ secrets.ANDROID_UPLOAD_KEY_PASSWORD }}
           ANDROID_UPLOAD_KEY_ALIAS: number-counter-upload
         run: |
           set -eu
@@ -68,6 +69,18 @@ jobs:
             echo '::error title=Keystore alias mismatch::ANDROID_UPLOAD_KEY_ALIAS does not match an alias in the keystore.'
             exit 1
           fi
+          if [ -z "$ANDROID_UPLOAD_KEY_PASSWORD" ]; then
+            echo '::error title=Missing secret::ANDROID_UPLOAD_KEY_PASSWORD is empty or unavailable to this workflow.'
+            exit 1
+          fi
+          cp "$RUNNER_TEMP/number-counter-upload.jks" "$RUNNER_TEMP/keypass-check.jks"
+          temp_keypass=$(openssl rand -hex 32)
+          if ! keytool -keypasswd -alias "$ANDROID_UPLOAD_KEY_ALIAS" -keystore "$RUNNER_TEMP/keypass-check.jks" -storepass "$ANDROID_UPLOAD_STORE_PASSWORD" -keypass "$ANDROID_UPLOAD_KEY_PASSWORD" -new "$temp_keypass" >/dev/null 2>&1; then
+            rm -f "$RUNNER_TEMP/keypass-check.jks"
+            echo '::error title=Private key password mismatch::ANDROID_UPLOAD_KEY_PASSWORD does not unlock the configured key alias.'
+            exit 1
+          fi
+          rm -f "$RUNNER_TEMP/keypass-check.jks"
 
       - name: Build signed release AAB
         env:
