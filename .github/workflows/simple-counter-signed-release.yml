@@ -46,7 +46,7 @@ jobs:
       - name: Decode and verify private upload keystore
         env:
           ANDROID_UPLOAD_KEYSTORE_BASE64: ${{ secrets.ANDROID_UPLOAD_KEYSTORE_BASE64 }}
-          ANDROID_UPLOAD_STORE_PASSWORD: ${{ secrets.ANDROID_UPLOAD_STORE_PASSWORD }}
+          ANDROID_UPLOAD_STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_UPLOAD_KEY_ALIAS: ${{ secrets.ANDROID_UPLOAD_KEY_ALIAS }}
         run: |
           set -eu
@@ -57,7 +57,7 @@ jobs:
           printf '%s' "$ANDROID_UPLOAD_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/number-counter-upload.jks"
           chmod 600 "$RUNNER_TEMP/number-counter-upload.jks"
           if [ -z "$ANDROID_UPLOAD_STORE_PASSWORD" ]; then
-            echo '::error title=Missing secret::ANDROID_UPLOAD_STORE_PASSWORD is empty or unavailable to this workflow.'
+            echo '::error title=Missing secret::ANDROID_KEYSTORE_PASSWORD is empty or unavailable to this workflow.'
             exit 1
           fi
           if [ -z "$ANDROID_UPLOAD_KEY_ALIAS" ]; then
@@ -65,7 +65,7 @@ jobs:
             exit 1
           fi
           if ! keytool -list -keystore "$RUNNER_TEMP/number-counter-upload.jks" -storepass "$ANDROID_UPLOAD_STORE_PASSWORD" > "$RUNNER_TEMP/keystore-list.txt" 2>/dev/null; then
-            echo '::error title=Keystore validation failed::The decoded file is not a readable JKS with the configured store password. Check the Base64 and ANDROID_UPLOAD_STORE_PASSWORD secrets.'
+            echo '::error title=Keystore validation failed::The decoded file is not a readable JKS with the configured store password. Check the Base64 and ANDROID_KEYSTORE_PASSWORD secrets.'
             exit 1
           fi
           if ! grep -Fq -- "$ANDROID_UPLOAD_KEY_ALIAS" "$RUNNER_TEMP/keystore-list.txt"; then
@@ -76,12 +76,12 @@ jobs:
       - name: Build signed release AAB
         env:
           ANDROID_UPLOAD_KEYSTORE_PATH: ${{ runner.temp }}/number-counter-upload.jks
-          ANDROID_UPLOAD_STORE_PASSWORD: ${{ secrets.ANDROID_UPLOAD_STORE_PASSWORD }}
+          ANDROID_UPLOAD_STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_UPLOAD_KEY_PASSWORD: ${{ secrets.ANDROID_UPLOAD_KEY_PASSWORD }}
           ANDROID_UPLOAD_KEY_ALIAS: ${{ secrets.ANDROID_UPLOAD_KEY_ALIAS }}
         run: |
           set -eu
-          test -n "$ANDROID_UPLOAD_STORE_PASSWORD" || { echo 'Missing ANDROID_UPLOAD_STORE_PASSWORD secret' >&2; exit 1; }
+          test -n "$ANDROID_UPLOAD_STORE_PASSWORD" || { echo 'Missing ANDROID_KEYSTORE_PASSWORD secret' >&2; exit 1; }
           test -n "$ANDROID_UPLOAD_KEY_PASSWORD" || { echo 'Missing ANDROID_UPLOAD_KEY_PASSWORD secret' >&2; exit 1; }
           test -n "$ANDROID_UPLOAD_KEY_ALIAS" || { echo 'Missing ANDROID_UPLOAD_KEY_ALIAS secret' >&2; exit 1; }
           set +e
