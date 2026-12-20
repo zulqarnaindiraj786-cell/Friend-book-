@@ -289,7 +289,7 @@ class MainActivity : Activity() {
             setPadding(0, dp(14), 0, dp(12))
             isClickable = true
             isFocusable = true
-            setOnClickListener { showStepPicker(step) }
+            setOnClickListener { showStepPicker(this) }
         }
         content.addView(step, matchWrap())
 
