@@ -7,6 +7,7 @@ on:
       - arena/b52bc74d-friend-book
     paths:
       - 'simple-counter/app/build.gradle'
+      - 'simple-counter/app/src/**'
       - 'simple-counter/PLAY_CONSOLE.md'
       - '.github/workflows/simple-counter-signed-release.yml'
 
