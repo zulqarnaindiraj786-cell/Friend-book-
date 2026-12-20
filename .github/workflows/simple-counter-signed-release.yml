@@ -1,4 +1,4 @@
-name: Build signed Number Counter AAB
+name: Build signed Number Counter APK and AAB
 
 on:
   workflow_dispatch:
@@ -11,7 +11,7 @@ on:
       - '.github/workflows/simple-counter-signed-release.yml'
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   signed-release:
@@ -116,3 +116,18 @@ jobs:
             simple-counter/app/build/outputs/bundle/release/app-release.aab
           if-no-files-found: error
           retention-days: 14
+
+      - name: Publish direct APK and AAB downloads
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -eu
+          tag="number-counter-build-${GITHUB_RUN_NUMBER}-attempt-${GITHUB_RUN_ATTEMPT}"
+          gh release create "$tag" \
+            simple-counter/app/build/outputs/apk/release/app-release.apk \
+            simple-counter/app/build/outputs/bundle/release/app-release.aab \
+            --title "Number Counter signed build ${GITHUB_RUN_NUMBER}" \
+            --notes "Signed Number Counter APK for device installation and AAB for Play Console upload. Built from commit ${GITHUB_SHA}." \
+            --target "$GITHUB_SHA" \
+            --prerelease
