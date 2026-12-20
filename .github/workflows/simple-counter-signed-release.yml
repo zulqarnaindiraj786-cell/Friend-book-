@@ -73,10 +73,12 @@ jobs:
             exit 0
           fi
           echo 'Gradle release build failed. Relevant diagnostic:'
-          grep -E '^FAILURE:|^\* What went wrong:|^Caused by:|^Execution failed|^e: |^error:' "$RUNNER_TEMP/number-counter-gradle.log" | tail -15 || true
+          summary=$(grep -E '^FAILURE:|^\* What went wrong:|^Caused by:|^Execution failed|^e: |^error:' "$RUNNER_TEMP/number-counter-gradle.log" | tail -8 | tr '\n' ' ' | cut -c1-450)
+          if [ -z "$summary" ]; then summary='Gradle failed; inspect the job log for the compiler/signing diagnostic.'; fi
+          echo "::error title=Gradle signing failure::$summary"
           echo 'See the full job log in GitHub Actions for details; secrets are not printed by this workflow.'
           echo '### Signed AAB build failed' >> "$GITHUB_STEP_SUMMARY"
-          grep -E '^FAILURE:|^\* What went wrong:|^Caused by:|^Execution failed|^e: |^error:' "$RUNNER_TEMP/number-counter-gradle.log" | tail -15 >> "$GITHUB_STEP_SUMMARY" || true
+          echo "$summary" >> "$GITHUB_STEP_SUMMARY"
           exit "$result"
 
       - name: Upload signed AAB
