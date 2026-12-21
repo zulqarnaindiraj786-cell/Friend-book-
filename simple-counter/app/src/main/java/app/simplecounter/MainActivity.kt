@@ -400,7 +400,7 @@ class MainActivity : Activity() {
         content.addView(manage, matchWrap())
 
         val about = TextView(this).apply {
-            text = "Number Counter  •  Version 1.4\nWorks offline. Counters, targets, and settings stay on this device."
+            text = "Number Counter  •  Version 1.5\nWorks offline. Counters, targets, and settings stay on this device."
             textSize = 14f
             setTextColor(secondaryTextColor())
             setPadding(0, dp(8), 0, dp(12))
