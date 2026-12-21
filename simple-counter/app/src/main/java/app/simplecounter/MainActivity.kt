@@ -13,9 +13,12 @@ import android.view.HapticFeedbackConstants
 import android.view.View
 import android.widget.Button
 import android.widget.CheckBox
+import android.widget.EditText
+import android.widget.ProgressBar
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
+import android.text.InputType
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -29,7 +32,7 @@ class MainActivity : Activity() {
         const val MAX_COUNTERS = 20
     }
 
-    private data class Counter(val id: Long, val name: String, var value: Int)
+    private data class Counter(val id: Long, val name: String, var value: Int, var goal: Int? = null)
 
     private val counters = mutableListOf<Counter>()
     private var nextCounterId = 1L
@@ -41,6 +44,8 @@ class MainActivity : Activity() {
     private lateinit var number: TextView
     private lateinit var activeCounterLabel: TextView
     private lateinit var stepLabel: TextView
+    private lateinit var goalLabel: TextView
+    private lateinit var goalProgress: ProgressBar
     private lateinit var undoButton: Button
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -66,8 +71,9 @@ class MainActivity : Activity() {
                     val item = array.optJSONObject(index) ?: continue
                     val id = item.optLong("id", 0L)
                     val name = item.optString("name", "").take(32)
+                    val goal = item.optInt("goal", 0).takeIf { it > 0 }
                     if (id > 0 && name.isNotBlank()) {
-                        counters.add(Counter(id, name, item.optInt("value", 0)))
+                        counters.add(Counter(id, name, item.optInt("value", 0), goal))
                     }
                 }
             }
@@ -137,6 +143,25 @@ class MainActivity : Activity() {
         page.addView(number, LinearLayout.LayoutParams(-1, dp(156)).apply {
             topMargin = dp(12)
             bottomMargin = dp(8)
+        })
+
+        goalLabel = TextView(this).apply {
+            textSize = 13f
+            setTextColor(Color.rgb(49, 87, 213))
+            gravity = Gravity.CENTER
+            visibility = View.GONE
+        }
+        page.addView(goalLabel, LinearLayout.LayoutParams(-1, dp(24)).apply {
+            topMargin = dp(2)
+        })
+        goalProgress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+            max = 100
+            progressTintList = android.content.res.ColorStateList.valueOf(Color.rgb(49, 87, 213))
+            progressBackgroundTintList = android.content.res.ColorStateList.valueOf(Color.rgb(220, 226, 240))
+            visibility = View.GONE
+        }
+        page.addView(goalProgress, LinearLayout.LayoutParams(-1, dp(6)).apply {
+            bottomMargin = dp(6)
         })
 
         stepLabel = TextView(this).apply {
@@ -220,21 +245,57 @@ class MainActivity : Activity() {
     }
 
     private fun showManageCounters() {
-        val actions = if (counters.size > 1) {
-            arrayOf("Add another counter", "Delete current counter")
-        } else {
-            arrayOf("Add another counter")
-        }
+        val actions = mutableListOf("Add another counter", "Set a target")
+        if (currentCounter().goal != null) actions.add("Clear target")
+        if (counters.size > 1) actions.add("Delete current counter")
         AlertDialog.Builder(this)
             .setTitle("Manage counters")
-            .setItems(actions) { _, selected ->
+            .setItems(actions.toTypedArray()) { _, selected ->
                 when (actions[selected]) {
                     "Add another counter" -> addCounter()
+                    "Set a target" -> showSetTarget()
+                    "Clear target" -> clearTarget()
                     "Delete current counter" -> confirmDeleteCounter()
                 }
             }
             .setNegativeButton("Close", null)
             .show()
+    }
+
+    private fun showSetTarget() {
+        val input = EditText(this).apply {
+            inputType = InputType.TYPE_CLASS_NUMBER
+            hint = "Enter a target count"
+            currentCounter().goal?.let { setText(it.toString()) }
+            setSelection(text.length)
+        }
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(24), dp(4), dp(24), 0)
+            addView(input, matchWrap())
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Target for ${currentCounter().name}")
+            .setMessage("Set a positive target. Progress is saved only on this device.")
+            .setView(panel)
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Save target") { _, _ ->
+                val target = input.text.toString().trim().toIntOrNull()
+                if (target == null || target <= 0) {
+                    Toast.makeText(this, "Enter a target greater than zero.", Toast.LENGTH_SHORT).show()
+                } else {
+                    currentCounter().goal = target
+                    saveCounters()
+                    renderCounter()
+                }
+            }
+            .show()
+    }
+
+    private fun clearTarget() {
+        currentCounter().goal = null
+        saveCounters()
+        renderCounter()
     }
 
     private fun addCounter() {
@@ -305,7 +366,7 @@ class MainActivity : Activity() {
         content.addView(manage, matchWrap())
 
         val about = TextView(this).apply {
-            text = "Number Counter  •  Version 1.1\nWorks offline. Counters and settings are saved only on this device."
+            text = "Number Counter  •  Version 1.2\nWorks offline. Counters, targets, and settings stay on this device."
             textSize = 14f
             setTextColor(Color.rgb(93, 101, 122))
             setPadding(0, dp(8), 0, dp(12))
@@ -349,10 +410,14 @@ class MainActivity : Activity() {
 
     private fun changeCount(delta: Int) {
         val counter = currentCounter()
-        previousValue = counter.value
+        val oldValue = counter.value
+        previousValue = oldValue
         counter.value = (counter.value.toLong() + delta.toLong())
             .coerceIn(Int.MIN_VALUE.toLong(), Int.MAX_VALUE.toLong()).toInt()
         if (hapticsEnabled) window.decorView.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+        if (counter.goal != null && oldValue < counter.goal!! && counter.value >= counter.goal!!) {
+            Toast.makeText(this, "${counter.name} target reached!", Toast.LENGTH_SHORT).show()
+        }
         saveCounters()
         renderCounter()
     }
@@ -390,6 +455,7 @@ class MainActivity : Activity() {
                 put("id", counter.id)
                 put("name", counter.name)
                 put("value", counter.value)
+                counter.goal?.let { put("goal", it) }
             })
         }
         getPreferences(MODE_PRIVATE).edit()
@@ -405,6 +471,18 @@ class MainActivity : Activity() {
         number.text = counter.value.toString()
         number.contentDescription = "${counter.name}, count ${counter.value}"
         stepLabel.text = "Each tap changes the count by $stepSize"
+        val goal = counter.goal
+        if (goal == null) {
+            goalLabel.visibility = View.GONE
+            goalProgress.visibility = View.GONE
+        } else {
+            val progress = ((counter.value.coerceAtLeast(0).toDouble() / goal.toDouble()) * 100)
+                .toInt().coerceIn(0, 100)
+            goalLabel.text = "Goal: ${counter.value.coerceAtLeast(0)} / $goal   ·   $progress%"
+            goalLabel.visibility = View.VISIBLE
+            goalProgress.progress = progress
+            goalProgress.visibility = View.VISIBLE
+        }
         undoButton.isEnabled = previousValue != null
         undoButton.alpha = if (undoButton.isEnabled) 1f else 0.5f
     }
