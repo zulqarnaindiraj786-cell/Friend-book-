@@ -7,4 +7,11 @@
         <item name="android:windowLightStatusBar">true</item>
         <item name="android:windowActionModeOverlay">true</item>
     </style>
+    <style name="CounterAlertDialogLight" parent="android:style/Theme.Material.Light.Dialog.Alert" />
+    <style name="CounterAlertDialogDark" parent="android:style/Theme.Material.Dialog.Alert">
+        <item name="android:colorAccent">#8CA6FF</item>
+        <item name="android:windowBackground">#222938</item>
+        <item name="android:textColorPrimary">#F1F4FA</item>
+        <item name="android:textColorSecondary">#B1BBCD</item>
+    </style>
 </resources>

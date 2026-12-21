@@ -29,6 +29,7 @@ class MainActivity : Activity() {
         const val ACTIVE_COUNTER_KEY = "active_counter_v1"
         const val HAPTICS_KEY = "haptics_enabled"
         const val STEP_KEY = "count_step"
+        const val DARK_MODE_KEY = "dark_mode"
         const val MAX_COUNTERS = 20
     }
 
@@ -38,6 +39,7 @@ class MainActivity : Activity() {
     private var nextCounterId = 1L
     private var activeCounterId = 0L
     private var hapticsEnabled = true
+    private var darkMode = false
     private var stepSize = 1
     private var previousValue: Int? = null
 
@@ -50,18 +52,35 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        window.statusBarColor = Color.rgb(246, 247, 251)
-        window.navigationBarColor = Color.rgb(246, 247, 251)
-        window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or
-            View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
         loadLocalSettingsAndCounters()
+        applySystemBars()
         buildScreen()
         renderCounter()
     }
 
+    private fun applySystemBars() {
+        val barColor = if (darkMode) Color.rgb(18, 23, 35) else Color.rgb(246, 247, 251)
+        window.statusBarColor = barColor
+        window.navigationBarColor = barColor
+        window.decorView.systemUiVisibility = if (darkMode) 0 else
+            View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+    }
+
+    private fun pageColor() = if (darkMode) Color.rgb(18, 23, 35) else Color.rgb(246, 247, 251)
+    private fun primaryTextColor() = if (darkMode) Color.rgb(241, 244, 250) else Color.rgb(28, 37, 63)
+    private fun secondaryTextColor() = if (darkMode) Color.rgb(177, 187, 205) else Color.rgb(93, 101, 122)
+    private fun accentColor() = if (darkMode) Color.rgb(140, 166, 255) else Color.rgb(49, 87, 213)
+    private fun accentSurfaceColor() = if (darkMode) Color.rgb(37, 48, 76) else Color.rgb(232, 237, 253)
+    private fun surfaceColor() = if (darkMode) Color.rgb(34, 41, 56) else Color.WHITE
+    private fun dialogBuilder() = AlertDialog.Builder(
+        this,
+        if (darkMode) R.style.CounterAlertDialogDark else R.style.CounterAlertDialogLight
+    )
+
     private fun loadLocalSettingsAndCounters() {
         val prefs = getPreferences(MODE_PRIVATE)
         hapticsEnabled = prefs.getBoolean(HAPTICS_KEY, true)
+        darkMode = prefs.getBoolean(DARK_MODE_KEY, false)
         stepSize = prefs.getInt(STEP_KEY, 1).coerceIn(1, 100)
         val saved = prefs.getString(COUNTERS_KEY, null)
         if (!saved.isNullOrBlank()) {
@@ -90,7 +109,7 @@ class MainActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
             setPadding(dp(24), dp(20), dp(24), dp(16))
-            setBackgroundColor(Color.rgb(246, 247, 251))
+            setBackgroundColor(pageColor())
         }
 
         val header = LinearLayout(this).apply {
@@ -101,14 +120,14 @@ class MainActivity : Activity() {
             text = "Number Counter"
             textSize = 20f
             typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-            setTextColor(Color.rgb(45, 55, 80))
+            setTextColor(primaryTextColor())
             gravity = Gravity.CENTER_VERTICAL
         }
         header.addView(title, LinearLayout.LayoutParams(0, dp(48), 1f))
         val settings = TextView(this).apply {
             text = "⚙"
             textSize = 23f
-            setTextColor(Color.rgb(65, 74, 98))
+            setTextColor(secondaryTextColor())
             gravity = Gravity.CENTER
             contentDescription = "Settings"
             isClickable = true
@@ -121,9 +140,9 @@ class MainActivity : Activity() {
         activeCounterLabel = TextView(this).apply {
             textSize = 15f
             typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-            setTextColor(Color.rgb(49, 87, 213))
+            setTextColor(accentColor())
             gravity = Gravity.CENTER
-            background = rounded(Color.rgb(232, 237, 253), dp(18))
+            background = rounded(accentSurfaceColor(), dp(18))
             isClickable = true
             isFocusable = true
             contentDescription = "Choose counter"
@@ -136,7 +155,7 @@ class MainActivity : Activity() {
         number = TextView(this).apply {
             textSize = 84f
             typeface = Typeface.create("sans-serif", Typeface.BOLD)
-            setTextColor(Color.rgb(28, 37, 63))
+            setTextColor(primaryTextColor())
             gravity = Gravity.CENTER
             contentDescription = "Counter value"
         }
@@ -147,7 +166,7 @@ class MainActivity : Activity() {
 
         goalLabel = TextView(this).apply {
             textSize = 13f
-            setTextColor(Color.rgb(49, 87, 213))
+            setTextColor(accentColor())
             gravity = Gravity.CENTER
             visibility = View.GONE
         }
@@ -156,8 +175,8 @@ class MainActivity : Activity() {
         })
         goalProgress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
             max = 100
-            progressTintList = android.content.res.ColorStateList.valueOf(Color.rgb(49, 87, 213))
-            progressBackgroundTintList = android.content.res.ColorStateList.valueOf(Color.rgb(220, 226, 240))
+            progressTintList = android.content.res.ColorStateList.valueOf(accentColor())
+            progressBackgroundTintList = android.content.res.ColorStateList.valueOf(if (darkMode) Color.rgb(64, 73, 90) else Color.rgb(220, 226, 240))
             visibility = View.GONE
         }
         page.addView(goalProgress, LinearLayout.LayoutParams(-1, dp(6)).apply {
@@ -166,7 +185,7 @@ class MainActivity : Activity() {
 
         stepLabel = TextView(this).apply {
             textSize = 13f
-            setTextColor(Color.rgb(105, 113, 132))
+            setTextColor(secondaryTextColor())
             gravity = Gravity.CENTER
         }
         page.addView(stepLabel, LinearLayout.LayoutParams(-1, dp(30)))
@@ -177,7 +196,7 @@ class MainActivity : Activity() {
             isAllCaps = false
             setTextColor(Color.WHITE)
             contentDescription = "Increase count"
-            background = rounded(Color.rgb(49, 87, 213), dp(24))
+            background = rounded(if (darkMode) Color.rgb(71, 103, 218) else Color.rgb(49, 87, 213), dp(24))
             minHeight = dp(76)
             stateListAnimator = null
             setOnClickListener { changeCount(stepSize) }
@@ -204,7 +223,7 @@ class MainActivity : Activity() {
         val privacyPolicy = TextView(this).apply {
             text = "Privacy Policy"
             textSize = 14f
-            setTextColor(Color.rgb(49, 87, 213))
+            setTextColor(accentColor())
             gravity = Gravity.CENTER
             isClickable = true
             isFocusable = true
@@ -221,16 +240,16 @@ class MainActivity : Activity() {
             text = label
             textSize = if (label == "Undo") 14f else 17f
             isAllCaps = false
-            setTextColor(Color.rgb(40, 50, 76))
+            setTextColor(primaryTextColor())
             contentDescription = description
-            background = rounded(Color.WHITE, dp(18))
+            background = rounded(surfaceColor(), dp(18))
             stateListAnimator = null
             setOnClickListener { action() }
         }
 
     private fun showCounterChooser() {
         val labels = counters.map { "${it.name}   ·   ${it.value}" }.toTypedArray()
-        AlertDialog.Builder(this)
+        dialogBuilder()
             .setTitle("Choose a counter")
             .setItems(labels) { _, selected ->
                 activeCounterId = counters[selected].id
@@ -248,7 +267,7 @@ class MainActivity : Activity() {
         val actions = mutableListOf("Add another counter", "Set a target")
         if (currentCounter().goal != null) actions.add("Clear target")
         if (counters.size > 1) actions.add("Delete current counter")
-        AlertDialog.Builder(this)
+        dialogBuilder()
             .setTitle("Manage counters")
             .setItems(actions.toTypedArray()) { _, selected ->
                 when (actions[selected]) {
@@ -265,6 +284,9 @@ class MainActivity : Activity() {
     private fun showSetTarget() {
         val input = EditText(this).apply {
             inputType = InputType.TYPE_CLASS_NUMBER
+            setTextColor(primaryTextColor())
+            setHintTextColor(secondaryTextColor())
+            backgroundTintList = android.content.res.ColorStateList.valueOf(accentColor())
             hint = "Enter a target count"
             currentCounter().goal?.let { setText(it.toString()) }
             setSelection(text.length)
@@ -274,7 +296,7 @@ class MainActivity : Activity() {
             setPadding(dp(24), dp(4), dp(24), 0)
             addView(input, matchWrap())
         }
-        AlertDialog.Builder(this)
+        dialogBuilder()
             .setTitle("Target for ${currentCounter().name}")
             .setMessage("Set a positive target. Progress is saved only on this device.")
             .setView(panel)
@@ -313,7 +335,7 @@ class MainActivity : Activity() {
 
     private fun confirmDeleteCounter() {
         if (counters.size <= 1) return
-        AlertDialog.Builder(this)
+        dialogBuilder()
             .setTitle("Delete ${currentCounter().name}?")
             .setMessage("This removes this counter and its saved value from this device.")
             .setNegativeButton("Cancel", null)
@@ -341,12 +363,29 @@ class MainActivity : Activity() {
                 getPreferences(MODE_PRIVATE).edit().putBoolean(HAPTICS_KEY, enabled).apply()
             }
         }
+        haptics.setTextColor(primaryTextColor())
+        haptics.buttonTintList = android.content.res.ColorStateList.valueOf(accentColor())
         content.addView(haptics, matchWrap())
+
+        val darkTheme = CheckBox(this).apply {
+            text = "Dark mode"
+            isChecked = darkMode
+            setTextColor(primaryTextColor())
+            buttonTintList = android.content.res.ColorStateList.valueOf(accentColor())
+            setOnCheckedChangeListener { _, enabled ->
+                if (darkMode != enabled) {
+                    darkMode = enabled
+                    getPreferences(MODE_PRIVATE).edit().putBoolean(DARK_MODE_KEY, enabled).apply()
+                    recreate()
+                }
+            }
+        }
+        content.addView(darkTheme, matchWrap())
 
         val step = TextView(this).apply {
             text = "Count step: $stepSize   ·   Change"
             textSize = 15f
-            setTextColor(Color.rgb(49, 87, 213))
+            setTextColor(accentColor())
             setPadding(0, dp(14), 0, dp(12))
             isClickable = true
             isFocusable = true
@@ -357,7 +396,7 @@ class MainActivity : Activity() {
         val manage = TextView(this).apply {
             text = "Manage counters"
             textSize = 15f
-            setTextColor(Color.rgb(49, 87, 213))
+            setTextColor(accentColor())
             setPadding(0, dp(8), 0, dp(12))
             isClickable = true
             isFocusable = true
@@ -366,9 +405,9 @@ class MainActivity : Activity() {
         content.addView(manage, matchWrap())
 
         val about = TextView(this).apply {
-            text = "Number Counter  •  Version 1.2\nWorks offline. Counters, targets, and settings stay on this device."
+            text = "Number Counter  •  Version 1.3\nWorks offline. Counters, targets, and settings stay on this device."
             textSize = 14f
-            setTextColor(Color.rgb(93, 101, 122))
+            setTextColor(secondaryTextColor())
             setPadding(0, dp(8), 0, dp(12))
         }
         content.addView(about, matchWrap())
@@ -376,7 +415,7 @@ class MainActivity : Activity() {
         val privacy = TextView(this).apply {
             text = "View Privacy Policy"
             textSize = 15f
-            setTextColor(Color.rgb(49, 87, 213))
+            setTextColor(accentColor())
             setPadding(0, dp(8), 0, dp(8))
             isClickable = true
             isFocusable = true
@@ -384,7 +423,7 @@ class MainActivity : Activity() {
         }
         content.addView(privacy, matchWrap())
 
-        AlertDialog.Builder(this)
+        dialogBuilder()
             .setTitle("Settings")
             .setView(content)
             .setPositiveButton("Done", null)
@@ -395,7 +434,7 @@ class MainActivity : Activity() {
         val options = intArrayOf(1, 2, 5, 10, 25, 50, 100)
         val labels = options.map { it.toString() }.toTypedArray()
         val selected = options.indexOf(stepSize).coerceAtLeast(0)
-        AlertDialog.Builder(this)
+        dialogBuilder()
             .setTitle("Change by")
             .setSingleChoiceItems(labels, selected) { dialog, which ->
                 stepSize = options[which]
@@ -433,7 +472,7 @@ class MainActivity : Activity() {
 
     private fun confirmReset() {
         if (currentCounter().value == 0) return
-        AlertDialog.Builder(this)
+        dialogBuilder()
             .setTitle("Reset ${currentCounter().name}?")
             .setMessage("Only this counter will be reset. Other counters will stay unchanged.")
             .setNegativeButton("Cancel", null)
