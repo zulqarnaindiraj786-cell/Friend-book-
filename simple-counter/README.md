@@ -1,6 +1,6 @@
 # Number Counter (Android / Kotlin)
 
-A simple offline counter targeting Android API 36. It supports up to 20 separately saved counters, selectable tap increments, optional per-counter targets with progress, light/dark themes, reset confirmation, and one-step undo. Counter values and preferences are kept on-device only; the app requests no Android permissions. Button taps use Android's built-in haptic feedback API (no vibration permission required); users can toggle haptics in Settings. The app includes a link to the [Privacy Policy](https://telegra.ph/Privacy-Policy-for-Number-Counter-12-17).
+A simple offline counter targeting Android API 36. It includes a persistent light/dark theme setting. It supports up to 20 separately saved counters, selectable tap increments, optional per-counter targets with progress, light/dark themes, reset confirmation, and one-step undo. Counter values and preferences are kept on-device only; the app requests no Android permissions. Button taps use Android's built-in haptic feedback API (no vibration permission required); users can toggle haptics in Settings. The app includes a link to the [Privacy Policy](https://telegra.ph/Privacy-Policy-for-Number-Counter-12-17).
 
 ## Build a debug APK
 

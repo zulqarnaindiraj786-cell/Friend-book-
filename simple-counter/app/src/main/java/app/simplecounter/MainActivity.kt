@@ -367,18 +367,13 @@ class MainActivity : Activity() {
         haptics.buttonTintList = android.content.res.ColorStateList.valueOf(accentColor())
         content.addView(haptics, matchWrap())
 
+        var requestedDarkMode = darkMode
         val darkTheme = CheckBox(this).apply {
             text = "Dark mode"
             isChecked = darkMode
             setTextColor(primaryTextColor())
             buttonTintList = android.content.res.ColorStateList.valueOf(accentColor())
-            setOnCheckedChangeListener { _, enabled ->
-                if (darkMode != enabled) {
-                    darkMode = enabled
-                    getPreferences(MODE_PRIVATE).edit().putBoolean(DARK_MODE_KEY, enabled).apply()
-                    recreate()
-                }
-            }
+            setOnCheckedChangeListener { _, enabled -> requestedDarkMode = enabled }
         }
         content.addView(darkTheme, matchWrap())
 
@@ -405,7 +400,7 @@ class MainActivity : Activity() {
         content.addView(manage, matchWrap())
 
         val about = TextView(this).apply {
-            text = "Number Counter  •  Version 1.3\nWorks offline. Counters, targets, and settings stay on this device."
+            text = "Number Counter  •  Version 1.4\nWorks offline. Counters, targets, and settings stay on this device."
             textSize = 14f
             setTextColor(secondaryTextColor())
             setPadding(0, dp(8), 0, dp(12))
@@ -423,11 +418,20 @@ class MainActivity : Activity() {
         }
         content.addView(privacy, matchWrap())
 
-        dialogBuilder()
+        val settingsDialog = dialogBuilder()
             .setTitle("Settings")
             .setView(content)
             .setPositiveButton("Done", null)
+            .setNegativeButton("Cancel", null)
             .show()
+        settingsDialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+            settingsDialog.dismiss()
+            if (requestedDarkMode != darkMode) {
+                darkMode = requestedDarkMode
+                getPreferences(MODE_PRIVATE).edit().putBoolean(DARK_MODE_KEY, darkMode).apply()
+                window.decorView.post { recreate() }
+            }
+        }
     }
 
     private fun showStepPicker(stepLabelInSettings: TextView) {
