@@ -4,7 +4,7 @@ This checklist records what the app bundle/source currently supports. It does no
 
 ## App implementation
 
-- Target and compile SDK: API 36; min SDK: API 23.
+- Target and compile SDK: API 36; min SDK: API 24.
 - Requests no Android permissions. The launcher manifest is checked in CI for permissions.
 - No account, ads, analytics SDK, network client, cloud sync, or database.
 - Supports up to 20 named counters, locally saved counts, configurable tap steps, optional per-counter goal progress, light/dark themes, reset confirmation, and undo for the last change. Counter values, goal targets, and haptics preferences stay in app-private on-device preferences and are never sent off-device.
