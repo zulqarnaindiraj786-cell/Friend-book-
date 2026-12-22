@@ -57,7 +57,7 @@ class MainActivity : ComponentActivity() {
         )
     }
 
-    private data class CounterPreset(val name: String, val goal: Int, val step: Int, val description: String)
+    private data class CounterPreset(val name: String, val goal: Int?, val step: Int, val description: String, val tasbeehRound: Int? = null)
 
     private data class ImportedBackup(
         val counters: MutableList<Counter>,
@@ -135,7 +135,10 @@ class MainActivity : ComponentActivity() {
         val history: MutableList<CountEntry> = mutableListOf(),
         var colorIndex: Int = 0,
         var pinned: Boolean = false,
-        val undoStack: MutableList<Int> = mutableListOf()
+        val undoStack: MutableList<Int> = mutableListOf(),
+        var dailyGoal: Int? = null,
+        val redoStack: MutableList<Int> = mutableListOf(),
+        var tasbeehRound: Int? = null
     )
 
     private val counters = mutableListOf<Counter>()
@@ -158,21 +161,28 @@ class MainActivity : ComponentActivity() {
         ActivityResultContracts.OpenDocument()
     ) { uri -> uri?.let(::readBackupFile) }
     private var pendingImport: ImportedBackup? = null
-    private var darkMode = false
+    private var darkMode = true
     private var keepScreenOn = false
     private var stepSize = 1
 
     private lateinit var number: TextView
     private lateinit var activeCounterLabel: TextView
     private lateinit var stepLabel: TextView
+    private val stepQuickButtons = mutableListOf<TextView>()
     private lateinit var goalLabel: TextView
     private lateinit var goalProgress: ProgressBar
+    private lateinit var dailyGoalLabel: TextView
+    private lateinit var dailyGoalProgress: ProgressBar
     private lateinit var undoButton: Button
+    private lateinit var redoButton: Button
     private lateinit var addButton: Button
     private lateinit var activitySummary: TextView
     private lateinit var counterListContainer: LinearLayout
     private lateinit var weeklyChart: WeeklyActivityChart
     private var counterSearchQuery = ""
+    private var lastRenderedCounterId: Long? = null
+    private var lastRenderedCount: Int? = null
+    private var didInitialResume = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -185,7 +195,31 @@ class MainActivity : ComponentActivity() {
         renderCounter()
     }
 
+    override fun onResume() {
+        super.onResume()
+        if (!didInitialResume) {
+            didInitialResume = true
+            return
+        }
+        if (!::number.isInitialized) return
+        val sessionStartSnapshot = sessionStartValues.toMap()
+        loadLocalSettingsAndCounters()
+        sessionStartValues.clear()
+        counters.forEach { counter ->
+            sessionStartValues[counter.id] = sessionStartSnapshot[counter.id] ?: counter.value
+        }
+        renderCounter()
+    }
+
     private fun applySystemBars() {
+        val barColor = pageColor()
+        window.statusBarColor = barColor
+        window.navigationBarColor = barColor
+        window.decorView.setBackgroundColor(barColor)
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+            window.isStatusBarContrastEnforced = false
+            window.isNavigationBarContrastEnforced = false
+        }
         val insetsController = WindowCompat.getInsetsController(window, window.decorView)
         insetsController.isAppearanceLightStatusBars = !darkMode
         insetsController.isAppearanceLightNavigationBars = !darkMode
@@ -241,12 +275,12 @@ class MainActivity : ComponentActivity() {
         super.onDestroy()
     }
 
-    private fun pageColor() = if (darkMode) Color.rgb(18, 23, 35) else Color.rgb(246, 247, 251)
-    private fun primaryTextColor() = if (darkMode) Color.rgb(241, 244, 250) else Color.rgb(28, 37, 63)
-    private fun secondaryTextColor() = if (darkMode) Color.rgb(177, 187, 205) else Color.rgb(93, 101, 122)
-    private fun accentColor() = if (darkMode) Color.rgb(140, 166, 255) else Color.rgb(49, 87, 213)
-    private fun accentSurfaceColor() = if (darkMode) Color.rgb(37, 48, 76) else Color.rgb(232, 237, 253)
-    private fun surfaceColor() = if (darkMode) Color.rgb(34, 41, 56) else Color.WHITE
+    private fun pageColor() = if (darkMode) Color.rgb(8, 22, 24) else Color.rgb(242, 247, 247)
+    private fun primaryTextColor() = if (darkMode) Color.rgb(229, 246, 245) else Color.rgb(28, 48, 51)
+    private fun secondaryTextColor() = if (darkMode) Color.rgb(151, 180, 182) else Color.rgb(96, 119, 122)
+    private fun accentColor() = if (darkMode) Color.rgb(91, 211, 207) else Color.rgb(0, 119, 119)
+    private fun accentSurfaceColor() = if (darkMode) Color.rgb(18, 57, 59) else Color.rgb(220, 241, 240)
+    private fun surfaceColor() = if (darkMode) Color.rgb(17, 39, 42) else Color.WHITE
     private fun dialogBuilder() = AlertDialog.Builder(
         this,
         if (darkMode) R.style.CounterAlertDialogDark else R.style.CounterAlertDialogLight
@@ -257,7 +291,7 @@ class MainActivity : ComponentActivity() {
         hapticsEnabled = prefs.getBoolean(HAPTICS_KEY, true)
         soundFeedbackEnabled = prefs.getBoolean(SOUND_ENABLED_KEY, true)
         soundStyle = prefs.getInt(SOUND_STYLE_KEY, 0).coerceIn(0, 1)
-        darkMode = prefs.getBoolean(DARK_MODE_KEY, false)
+        darkMode = prefs.getBoolean(DARK_MODE_KEY, true)
         keepScreenOn = prefs.getBoolean(KEEP_SCREEN_ON_KEY, false)
         stepSize = prefs.getInt(STEP_KEY, 1).coerceIn(1, 100)
         val saved = prefs.getString(COUNTERS_KEY, null)
@@ -269,6 +303,7 @@ class MainActivity : ComponentActivity() {
                     val id = item.optLong("id", 0L)
                     val name = item.optString("name", "").take(32)
                     val goal = item.optInt("goal", 0).takeIf { it > 0 }
+                    val tasbeehRound = item.optInt("tasbeehRound", 0).takeIf { it in 1..1_000_000 }
                     val history = mutableListOf<CountEntry>()
                     val savedHistory = item.optJSONArray("history")
                     if (savedHistory != null) {
@@ -288,12 +323,21 @@ class MainActivity : ComponentActivity() {
                             undoStack.add(savedUndo.optInt(undoIndex, 0))
                         }
                     }
+                    val redoStack = mutableListOf<Int>()
+                    val savedRedo = item.optJSONArray("redoStack")
+                    if (savedRedo != null) {
+                        val firstRedo = (savedRedo.length() - 20).coerceAtLeast(0)
+                        for (redoIndex in firstRedo until savedRedo.length()) {
+                            redoStack.add(savedRedo.optInt(redoIndex, 0))
+                        }
+                    }
                     if (id > 0 && name.isNotBlank()) {
                         counters.add(Counter(
                             id, name, item.optInt("value", 0), goal,
                             item.optInt("step", stepSize).coerceIn(1, 1_000_000), history,
                             item.optInt("colorIndex", index % COUNTER_COLORS.size).coerceIn(0, COUNTER_COLORS.lastIndex),
-                            item.optBoolean("pinned", false), undoStack
+                            item.optBoolean("pinned", false), undoStack,
+                            item.optInt("dailyGoal", 0).takeIf { it > 0 }, redoStack, tasbeehRound
                         ))
                     }
                 }
@@ -344,7 +388,7 @@ class MainActivity : ComponentActivity() {
         val settings = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
-            background = rounded(surfaceColor(), dp(14))
+            background = rippleBackground(surfaceColor(), dp(14))
             elevation = dp(2).toFloat()
             contentDescription = "Open app settings"
             isClickable = true
@@ -388,7 +432,7 @@ class MainActivity : ComponentActivity() {
             countersPanel.visibility = if (index == 2) View.VISIBLE else View.GONE
             tabButtons.forEachIndexed { i, tab ->
                 val selected = i == index
-                tab.setTextColor(if (selected) Color.WHITE else secondaryTextColor())
+                tab.setTextColor(if (selected && darkMode) Color.rgb(6, 36, 38) else if (selected) Color.WHITE else secondaryTextColor())
                 tab.background = rounded(if (selected) accentColor() else Color.TRANSPARENT, dp(14))
                 tab.contentDescription = "${tab.text}${if (selected) ", selected" else ", tab"}"
             }
@@ -429,8 +473,8 @@ class MainActivity : ComponentActivity() {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
             setPadding(dp(20), dp(14), dp(20), dp(18))
-            background = rounded(surfaceColor(), dp(28))
-            elevation = dp(2).toFloat()
+            background = cardSurface(28)
+            elevation = dp(3).toFloat()
         }
         val totalCaption = TextView(this).apply {
             text = "CURRENT TOTAL"
@@ -447,7 +491,18 @@ class MainActivity : ComponentActivity() {
             setTextColor(primaryTextColor())
             gravity = Gravity.CENTER
             includeFontPadding = false
-            contentDescription = "Counter value"
+            contentDescription = "Counter value. Tap to copy; long press to enter a value."
+            isClickable = true
+            isLongClickable = true
+            setOnClickListener {
+                val clipboard = getSystemService(android.content.ClipboardManager::class.java)
+                clipboard?.setPrimaryClip(android.content.ClipData.newPlainText("${currentCounter().name} count", currentCounter().value.toString()))
+                Toast.makeText(this@MainActivity, "Count copied", Toast.LENGTH_SHORT).show()
+            }
+            setOnLongClickListener {
+                showSetCurrentCount()
+                true
+            }
         }
         countCard.addView(number, LinearLayout.LayoutParams(-1, dp(116)).apply {
             topMargin = dp(4)
@@ -472,6 +527,24 @@ class MainActivity : ComponentActivity() {
         countCard.addView(goalProgress, LinearLayout.LayoutParams(-1, dp(6)).apply {
             bottomMargin = dp(4)
         })
+        dailyGoalLabel = TextView(this).apply {
+            textSize = 12f
+            setTextColor(secondaryTextColor())
+            gravity = Gravity.CENTER
+            visibility = View.GONE
+        }
+        countCard.addView(dailyGoalLabel, LinearLayout.LayoutParams(-1, dp(22)).apply {
+            topMargin = dp(6)
+        })
+        dailyGoalProgress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+            max = 100
+            progressTintList = android.content.res.ColorStateList.valueOf(accentColor())
+            progressBackgroundTintList = android.content.res.ColorStateList.valueOf(if (darkMode) Color.rgb(44, 78, 80) else Color.rgb(220, 232, 232))
+            visibility = View.GONE
+        }
+        countCard.addView(dailyGoalProgress, LinearLayout.LayoutParams(-1, dp(5)).apply {
+            bottomMargin = dp(4)
+        })
         counterPanel.addView(countCard, LinearLayout.LayoutParams(-1, -2).apply {
             topMargin = dp(16)
         })
@@ -479,7 +552,7 @@ class MainActivity : ComponentActivity() {
         val activityCard = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(16), dp(10), dp(16), dp(10))
-            background = rounded(surfaceColor(), dp(18))
+            background = cardSurface(18)
             isClickable = true
             isFocusable = true
             contentDescription = "Open activity statistics"
@@ -508,7 +581,7 @@ class MainActivity : ComponentActivity() {
         val chartCard = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(14), dp(12), dp(14), dp(8))
-            background = rounded(surfaceColor(), dp(18))
+            background = cardSurface(18)
         }
         chartCard.addView(TextView(this).apply {
             text = "7-DAY COUNT TREND"
@@ -586,15 +659,46 @@ class MainActivity : ComponentActivity() {
         countersPanel.addView(counterListContainer, matchWrap())
         addTabAction(countersPanel, "Manage counters", "Rename, pin, recolor or remove a counter") { showManageCounters() }
         addTabAction(countersPanel, "Add a counter", "Start a separate count") { addCounter() }
-        addTabAction(countersPanel, "Browse presets", "Create a counter with a ready-made target") { showCounterPresets() }
+        addTabAction(countersPanel, "Browse presets", "Start a tracker or Tasbeeh cycle from a preset") { showCounterPresets() }
+        addTabAction(countersPanel, "Set daily target", "Track the count you want to reach today") { showSetDailyGoal() }
         addTabAction(countersPanel, "Backup & restore", "Keep a portable copy of your counter data") { showBackupOptions() }
 
         stepLabel = TextView(this).apply {
-            textSize = 13f
+            textSize = 12f
             setTextColor(secondaryTextColor())
             gravity = Gravity.CENTER
         }
-        counterPanel.addView(stepLabel, LinearLayout.LayoutParams(-1, dp(30)))
+        counterPanel.addView(stepLabel, LinearLayout.LayoutParams(-1, dp(26)).apply { topMargin = dp(8) })
+        val quickStepRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+        }
+        listOf(1, 5, 10, 25).forEach { quickStep ->
+            val chip = TextView(this).apply {
+                tag = quickStep
+                text = "+$quickStep"
+                textSize = 13f
+                typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                gravity = Gravity.CENTER
+                isClickable = true
+                isFocusable = true
+                setOnClickListener {
+                    stepSize = quickStep
+                    currentCounter().step = quickStep
+                    getPreferences(MODE_PRIVATE).edit().putInt(STEP_KEY, quickStep).apply()
+                    saveCounters()
+                    renderCounter()
+                }
+            }
+            stepQuickButtons.add(chip)
+            quickStepRow.addView(chip, LinearLayout.LayoutParams(0, dp(38), 1f).apply {
+                marginStart = dp(4)
+                marginEnd = dp(4)
+            })
+        }
+        counterPanel.addView(quickStepRow, LinearLayout.LayoutParams(-1, dp(42)).apply {
+            bottomMargin = dp(4)
+        })
 
         addButton = Button(this).apply {
             text = "＋  Add 1"
@@ -602,7 +706,7 @@ class MainActivity : ComponentActivity() {
             isAllCaps = false
             setTextColor(Color.WHITE)
             contentDescription = "Increase count"
-            background = rounded(if (darkMode) Color.rgb(71, 103, 218) else Color.rgb(49, 87, 213), dp(24))
+            background = rippleBackground(accentColor(), dp(24))
             minHeight = dp(76)
             stateListAnimator = null
             setOnClickListener { changeCount(stepSize) }
@@ -617,13 +721,18 @@ class MainActivity : ComponentActivity() {
         }
         val minus = makeControlButton("−", "Decrease count") { changeCount(-stepSize) }
         undoButton = makeControlButton("Undo", "Undo last change") { undoLastChange() }
+        redoButton = makeControlButton("Redo", "Redo last undone change") { redoLastChange() }
         val reset = makeControlButton("Reset", "Reset current counter") { confirmReset() }
-        controls.addView(minus, LinearLayout.LayoutParams(0, dp(58), 1f).apply { marginEnd = dp(6) })
+        controls.addView(minus, LinearLayout.LayoutParams(0, dp(58), 1f).apply { marginEnd = dp(3) })
         controls.addView(undoButton, LinearLayout.LayoutParams(0, dp(58), 1f).apply {
-            marginStart = dp(6)
-            marginEnd = dp(6)
+            marginStart = dp(3)
+            marginEnd = dp(3)
         })
-        controls.addView(reset, LinearLayout.LayoutParams(0, dp(58), 1f).apply { marginStart = dp(6) })
+        controls.addView(redoButton, LinearLayout.LayoutParams(0, dp(58), 1f).apply {
+            marginStart = dp(3)
+            marginEnd = dp(3)
+        })
+        controls.addView(reset, LinearLayout.LayoutParams(0, dp(58), 1f).apply { marginStart = dp(3) })
         counterPanel.addView(controls, LinearLayout.LayoutParams(-1, dp(58)).apply { topMargin = dp(14) })
 
         val customAdjust = TextView(this).apply {
@@ -678,11 +787,11 @@ class MainActivity : ComponentActivity() {
     private fun makeControlButton(label: String, description: String, action: () -> Unit) =
         Button(this).apply {
             text = label
-            textSize = if (label == "Undo") 14f else 17f
+            textSize = if (label == "Undo" || label == "Redo") 13f else if (label == "−") 20f else 14f
             isAllCaps = false
             setTextColor(primaryTextColor())
             contentDescription = description
-            background = rounded(surfaceColor(), dp(18))
+            background = rippleBackground(surfaceColor(), dp(18))
             stateListAnimator = null
             setOnClickListener { action() }
         }
@@ -706,8 +815,10 @@ class MainActivity : ComponentActivity() {
 
     private fun showManageCounters() {
         val pinAction = if (currentCounter().pinned) "Unpin current counter" else "Pin current counter"
-        val actions = mutableListOf("Add another counter", "Create from preset", "Rename current counter", "Set current count", "Set a target", "History & stats", "Set counter color", pinAction, "Back up / restore", "Export history CSV", "Share counter summary")
+        val actions = mutableListOf("Add another counter", "Create from preset", "Rename current counter", "Set current count", "Set a target", "Set a daily target", "Set Tasbeeh cycle", "History & stats", "Set counter color", pinAction, "Back up / restore", "Export history CSV", "Share counter summary")
         if (currentCounter().goal != null) actions.add("Clear target")
+        if (currentCounter().dailyGoal != null) actions.add("Clear daily target")
+        if (currentCounter().tasbeehRound != null) actions.add("Clear Tasbeeh cycle")
         if (counters.size > 1) actions.add("Delete current counter")
         dialogBuilder()
             .setTitle("Manage counters")
@@ -719,12 +830,16 @@ class MainActivity : ComponentActivity() {
                     "Set current count" -> showSetCurrentCount()
                     "Pin current counter", "Unpin current counter" -> toggleCurrentCounterPin()
                     "Set a target" -> showSetTarget()
+                    "Set a daily target" -> showSetDailyTarget()
+                    "Set Tasbeeh cycle" -> showTasbeehCyclePicker()
                     "History & stats" -> showHistoryAndStats()
                     "Set counter color" -> showCounterColorPicker()
                     "Back up / restore" -> showBackupOptions()
                     "Export history CSV" -> exportHistoryCsv()
                     "Share counter summary" -> shareCounterSummary()
                     "Clear target" -> clearTarget()
+                    "Clear daily target" -> clearDailyTarget()
+                    "Clear Tasbeeh cycle" -> clearTasbeehCycle()
                     "Delete current counter" -> confirmDeleteCounter()
                 }
             }
@@ -784,7 +899,10 @@ class MainActivity : ComponentActivity() {
             } else {
                 val oldValue = counter.value
                 counter.value = newValue
-                if (newValue != oldValue) pushUndoValue(counter, oldValue)
+                if (newValue != oldValue) {
+                    pushUndoValue(counter, oldValue)
+                    counter.redoStack.clear()
+                }
                 recordCountChange(counter, oldValue, newValue)
                 saveCounters()
                 renderCounter()
@@ -896,39 +1014,192 @@ class MainActivity : ComponentActivity() {
             .show()
     }
 
+    private fun showSetDailyGoal() {
+        val counter = currentCounter()
+        val input = EditText(this).apply {
+            inputType = InputType.TYPE_CLASS_NUMBER
+            setTextColor(primaryTextColor())
+            setHintTextColor(secondaryTextColor())
+            backgroundTintList = android.content.res.ColorStateList.valueOf(accentColor())
+            hint = "For example: 8"
+            counter.dailyGoal?.let { setText(it.toString()) }
+            setSelection(text.length)
+        }
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(24), dp(4), dp(24), 0)
+            addView(input, matchWrap())
+        }
+        val dialog = dialogBuilder()
+            .setTitle("Daily target for ${counter.name}")
+            .setMessage("Track the net count change from midnight. Progress resets automatically each new day; your history stays saved.")
+            .setView(panel)
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Save daily target", null)
+            .show()
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+            val target = input.text.toString().trim().toIntOrNull()
+            if (target == null || target <= 0) {
+                input.error = "Enter a target greater than zero"
+            } else {
+                counter.dailyGoal = target
+                saveCounters()
+                renderCounter()
+                dialog.dismiss()
+            }
+        }
+    }
+
+    private fun clearDailyTarget() {
+        currentCounter().dailyGoal = null
+        saveCounters()
+        renderCounter()
+    }
+
     private fun clearTarget() {
         currentCounter().goal = null
         saveCounters()
         renderCounter()
     }
 
+    private fun showTasbeehCyclePicker() {
+        val sizes = intArrayOf(33, 34, 99, 100)
+        val labels = sizes.map { "$it-count cycle" }.toMutableList().apply { add("Custom cycle…") }.toTypedArray()
+        dialogBuilder()
+            .setTitle("Tasbeeh cycle size")
+            .setSingleChoiceItems(labels, currentCounter().tasbeehRound?.let { sizes.indexOf(it) } ?: -1) { dialog, selected ->
+                dialog.dismiss()
+                if (selected == sizes.size) showCustomTasbeehCyclePicker()
+                else setTasbeehCycle(sizes[selected])
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun showCustomTasbeehCyclePicker() {
+        val input = EditText(this).apply {
+            inputType = InputType.TYPE_CLASS_NUMBER
+            hint = "Enter counts per cycle"
+            setTextColor(primaryTextColor())
+            setHintTextColor(secondaryTextColor())
+            backgroundTintList = android.content.res.ColorStateList.valueOf(accentColor())
+            currentCounter().tasbeehRound?.let { setText(it.toString()) }
+            setSelection(text.length)
+        }
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(24), dp(4), dp(24), 0)
+            addView(input, matchWrap())
+        }
+        val dialog = dialogBuilder()
+            .setTitle("Custom Tasbeeh cycle")
+            .setMessage("Choose how many counts complete one round.")
+            .setView(panel)
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Save", null)
+            .show()
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+            val size = input.text.toString().trim().toIntOrNull()
+            if (size == null || size !in 1..1_000_000) {
+                input.error = "Enter a value from 1 to 1,000,000"
+            } else {
+                setTasbeehCycle(size)
+                dialog.dismiss()
+            }
+        }
+    }
+
+    private fun setTasbeehCycle(size: Int) {
+        val counter = currentCounter()
+        counter.tasbeehRound = size
+        counter.goal = null
+        saveCounters()
+        renderCounter()
+    }
+
+    private fun clearTasbeehCycle() {
+        currentCounter().tasbeehRound = null
+        saveCounters()
+        renderCounter()
+    }
+
     private fun showCounterPresets() {
         val presets = listOf(
+            CounterPreset("سُبْحَانَ اللّٰہ", null, 1, "SubhanAllah · 33-count cycle", 33),
+            CounterPreset("الْحَمْدُ لِلّٰہ", null, 1, "Alhamdulillah · 33-count cycle", 33),
+            CounterPreset("اللّٰہُ أَکْبَر", null, 1, "Allahu Akbar · 34-count cycle", 34),
+            CounterPreset("اَسْتَغْفِرُاللّٰہ", null, 1, "Astaghfirullah · 100-count cycle", 100),
+            CounterPreset("دُرُودِ شَرِیف", null, 1, "Salawat · 100-count cycle", 100),
             CounterPreset("Water glasses", 8, 1, "Daily hydration tally"),
             CounterPreset("Daily steps", 10_000, 500, "Track steps in 500-step batches"),
             CounterPreset("Workout reps", 100, 10, "Count repetitions in sets of ten"),
             CounterPreset("Books read", 12, 1, "Yearly reading goal"),
             CounterPreset("Tasks completed", 5, 1, "Daily task tally")
         )
-        dialogBuilder()
+        val list = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(6), dp(18), dp(8))
+        }
+        val scroll = android.widget.ScrollView(this).apply {
+            isFillViewport = true
+            addView(list, android.widget.FrameLayout.LayoutParams(-1, -2))
+        }
+        val dialog = dialogBuilder()
             .setTitle("Start with a preset")
-            .setItems(presets.map { "${it.name}   ·   ${it.description}" }.toTypedArray()) { _, selected ->
-                if (counters.size >= MAX_COUNTERS) {
-                    Toast.makeText(this, "You can create up to $MAX_COUNTERS counters.", Toast.LENGTH_SHORT).show()
-                    return@setItems
-                }
-                val preset = presets[selected]
-                val id = nextCounterId++
-                val colorIndex = counters.size % COUNTER_COLORS.size
-                counters.add(Counter(id, preset.name, 0, preset.goal, preset.step, colorIndex = colorIndex))
-                activeCounterId = id
-                stepSize = preset.step
-                getPreferences(MODE_PRIVATE).edit().putInt(STEP_KEY, stepSize).apply()
-                saveCounters()
-                renderCounter()
+            .setView(scroll)
+            .setNegativeButton("Close", null)
+            .create()
+
+        fun createPreset(preset: CounterPreset) {
+            if (counters.size >= MAX_COUNTERS) {
+                Toast.makeText(this, "You can create up to $MAX_COUNTERS counters.", Toast.LENGTH_SHORT).show()
+                return
             }
-            .setNegativeButton("Cancel", null)
-            .show()
+            val id = nextCounterId++
+            val colorIndex = counters.size % COUNTER_COLORS.size
+            counters.add(Counter(
+                id, preset.name, 0, preset.goal, preset.step,
+                colorIndex = colorIndex, tasbeehRound = preset.tasbeehRound
+            ))
+            activeCounterId = id
+            stepSize = preset.step
+            getPreferences(MODE_PRIVATE).edit().putInt(STEP_KEY, stepSize).apply()
+            saveCounters()
+            renderCounter()
+        }
+
+        presets.forEach { preset ->
+            val urduName = containsUrduScript(preset.name)
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(16), dp(12), dp(16), dp(12))
+                background = rippleBackground(surfaceColor(), dp(16))
+                isClickable = true
+                isFocusable = true
+                contentDescription = "${preset.name}. ${preset.description}. Tap to add counter."
+                setOnClickListener {
+                    dialog.dismiss()
+                    createPreset(preset)
+                }
+            }
+            row.addView(TextView(this).apply {
+                text = preset.name
+                textSize = if (urduName) 22f else 16f
+                typeface = Typeface.create(if (urduName) "serif" else "sans-serif-medium", Typeface.BOLD)
+                gravity = if (urduName) Gravity.END or Gravity.CENTER_VERTICAL else Gravity.CENTER_VERTICAL
+                textDirection = if (urduName) View.TEXT_DIRECTION_RTL else View.TEXT_DIRECTION_LTR
+                setTextColor(if (urduName) accentColor() else primaryTextColor())
+                includeFontPadding = false
+            }, LinearLayout.LayoutParams(-1, dp(if (urduName) 38 else 28)))
+            row.addView(TextView(this).apply {
+                text = preset.description
+                textSize = 12f
+                setTextColor(secondaryTextColor())
+                gravity = if (urduName) Gravity.END else Gravity.START
+            }, LinearLayout.LayoutParams(-1, dp(22)))
+            list.addView(row, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
+        }
+        dialog.show()
     }
 
     private fun addCounter() {
@@ -967,8 +1238,22 @@ class MainActivity : ComponentActivity() {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(24), dp(8), dp(24), dp(4))
         }
+        fun addSettingsSection(title: String) {
+            content.addView(TextView(this).apply {
+                text = title.uppercase(Locale.getDefault())
+                textSize = 10f
+                letterSpacing = 0.12f
+                typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                setTextColor(accentColor())
+                setPadding(0, dp(14), 0, dp(5))
+            }, matchWrap())
+        }
+        addSettingsSection("Feedback")
         val haptics = CheckBox(this).apply {
             text = "Haptic feedback on button taps"
+            textSize = 14f
+            minHeight = dp(48)
+            setPadding(dp(4), dp(4), 0, dp(4))
             isChecked = hapticsEnabled
             setOnCheckedChangeListener { _, enabled ->
                 hapticsEnabled = enabled
@@ -981,6 +1266,9 @@ class MainActivity : ComponentActivity() {
 
         val keepScreenAwake = CheckBox(this).apply {
             text = "Keep screen awake while counting"
+            textSize = 14f
+            minHeight = dp(48)
+            setPadding(dp(4), dp(4), 0, dp(4))
             isChecked = keepScreenOn
             setOnCheckedChangeListener { _, enabled ->
                 keepScreenOn = enabled
@@ -994,6 +1282,9 @@ class MainActivity : ComponentActivity() {
 
         val soundFeedback = CheckBox(this).apply {
             text = "Sound feedback on count taps"
+            textSize = 14f
+            minHeight = dp(48)
+            setPadding(dp(4), dp(4), 0, dp(4))
             isChecked = soundFeedbackEnabled
             setOnCheckedChangeListener { _, enabled ->
                 soundFeedbackEnabled = enabled
@@ -1015,9 +1306,13 @@ class MainActivity : ComponentActivity() {
         }
         content.addView(soundPicker, matchWrap())
 
+        addSettingsSection("Appearance")
         var requestedDarkMode = darkMode
         val darkTheme = CheckBox(this).apply {
             text = "Dark mode"
+            textSize = 14f
+            minHeight = dp(48)
+            setPadding(dp(4), dp(4), 0, dp(4))
             isChecked = darkMode
             setTextColor(primaryTextColor())
             buttonTintList = android.content.res.ColorStateList.valueOf(accentColor())
@@ -1025,6 +1320,7 @@ class MainActivity : ComponentActivity() {
         }
         content.addView(darkTheme, matchWrap())
 
+        addSettingsSection("Counting")
         val step = TextView(this).apply {
             text = "Count step: $stepSize   ·   Change"
             textSize = 15f
@@ -1036,6 +1332,7 @@ class MainActivity : ComponentActivity() {
         }
         content.addView(step, matchWrap())
 
+        addSettingsSection("Your data")
         val manage = TextView(this).apply {
             text = "Manage counters"
             textSize = 15f
@@ -1047,8 +1344,9 @@ class MainActivity : ComponentActivity() {
         }
         content.addView(manage, matchWrap())
 
+        addSettingsSection("About & privacy")
         val about = TextView(this).apply {
-            text = "Number Counter  •  Version 2.7\nWorks offline. Counters, targets, and settings stay on this device."
+            text = "Number Counter  •  Version 2.11\nWorks offline. Counters, targets, and settings stay on this device."
             textSize = 14f
             setTextColor(secondaryTextColor())
             setPadding(0, dp(8), 0, dp(12))
@@ -1084,6 +1382,10 @@ class MainActivity : ComponentActivity() {
                 window.decorView.post { recreate() }
             }
         }
+    }
+
+    private fun containsUrduScript(value: String): Boolean = value.any { char ->
+        char.code in 0x0600..0x06FF || char.code in 0x0750..0x077F || char.code in 0x08A0..0x08FF
     }
 
     private fun soundStyleLabel(style: Int) = when (style) {
@@ -1169,18 +1471,45 @@ class MainActivity : ComponentActivity() {
         while (counter.undoStack.size > 20) counter.undoStack.removeAt(0)
     }
 
+    private fun todayNetTotal(counter: Counter): Long {
+        val startOfToday = Calendar.getInstance().apply {
+            set(Calendar.HOUR_OF_DAY, 0)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
+        return counter.history.filter { it.time >= startOfToday }.sumOf { it.delta }
+    }
+
     private fun changeCount(delta: Int) {
         val counter = currentCounter()
+        val oldTodayTotal = todayNetTotal(counter)
         val oldValue = counter.value
         counter.value = (counter.value.toLong() + delta.toLong())
             .coerceIn(Int.MIN_VALUE.toLong(), Int.MAX_VALUE.toLong()).toInt()
-        if (counter.value != oldValue) pushUndoValue(counter, oldValue)
+        if (counter.value != oldValue) {
+            pushUndoValue(counter, oldValue)
+            counter.redoStack.clear()
+        }
         recordCountChange(counter, oldValue, counter.value)
         if (hapticsEnabled) window.decorView.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
         playTapSound()
         if (counter.goal != null && oldValue < counter.goal!! && counter.value >= counter.goal!!) {
             Toast.makeText(this, "${counter.name} target reached!", Toast.LENGTH_SHORT).show()
             if (soundFeedbackEnabled) playSound(2, 0.85f)
+        }
+        val dailyTarget = counter.dailyGoal
+        if (dailyTarget != null && oldTodayTotal < dailyTarget && todayNetTotal(counter) >= dailyTarget) {
+            Toast.makeText(this, "${counter.name} daily target reached!", Toast.LENGTH_SHORT).show()
+            if (soundFeedbackEnabled) playSound(2, 0.85f)
+        }
+        val roundSize = counter.tasbeehRound
+        if (roundSize != null && counter.value > oldValue) {
+            val roundsCompleted = counter.value.coerceAtLeast(0) / roundSize - oldValue.coerceAtLeast(0) / roundSize
+            if (roundsCompleted > 0) {
+                Toast.makeText(this, if (roundsCompleted == 1) "Tasbeeh round complete" else "$roundsCompleted Tasbeeh rounds complete", Toast.LENGTH_SHORT).show()
+                if (soundFeedbackEnabled) playSound(2, 0.85f)
+            }
         }
         saveCounters()
         renderCounter()
@@ -1190,7 +1519,22 @@ class MainActivity : ComponentActivity() {
         val counter = currentCounter()
         if (counter.undoStack.isEmpty()) return
         val oldValue = counter.value
+        counter.redoStack.add(oldValue)
+        while (counter.redoStack.size > 20) counter.redoStack.removeAt(0)
         counter.value = counter.undoStack.removeAt(counter.undoStack.lastIndex)
+        recordCountChange(counter, oldValue, counter.value)
+        if (hapticsEnabled) window.decorView.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+        playTapSound()
+        saveCounters()
+        renderCounter()
+    }
+
+    private fun redoLastChange() {
+        val counter = currentCounter()
+        if (counter.redoStack.isEmpty()) return
+        val oldValue = counter.value
+        pushUndoValue(counter, oldValue)
+        counter.value = counter.redoStack.removeAt(counter.redoStack.lastIndex)
         recordCountChange(counter, oldValue, counter.value)
         if (hapticsEnabled) window.decorView.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
         playTapSound()
@@ -1208,6 +1552,7 @@ class MainActivity : ComponentActivity() {
                 val counter = currentCounter()
                 val oldValue = counter.value
                 pushUndoValue(counter, oldValue)
+                counter.redoStack.clear()
                 counter.value = 0
                 recordCountChange(counter, oldValue, counter.value)
                 saveCounters()
@@ -1228,7 +1573,10 @@ class MainActivity : ComponentActivity() {
                 put("colorIndex", counter.colorIndex)
                 put("pinned", counter.pinned)
                 put("undoStack", JSONArray().apply { counter.undoStack.forEach { put(it) } })
+                put("redoStack", JSONArray().apply { counter.redoStack.forEach { put(it) } })
                 counter.goal?.let { put("goal", it) }
+                counter.dailyGoal?.let { put("dailyGoal", it) }
+                counter.tasbeehRound?.let { put("tasbeehRound", it) }
                 put("history", JSONArray().apply {
                     counter.history.forEach { entry ->
                         put(JSONObject().apply {
@@ -1270,17 +1618,41 @@ class MainActivity : ComponentActivity() {
         activeCounterLabel.background = rounded(blendColors(counterAccent, pageColor(), 0.14f), dp(18))
         goalLabel.setTextColor(counterAccent)
         goalProgress.progressTintList = android.content.res.ColorStateList.valueOf(counterAccent)
-        activeCounterLabel.text = "${if (counter.pinned) "★ " else ""}${counter.name}   ▾"
+        val urduCounterName = containsUrduScript(counter.name)
+        activeCounterLabel.typeface = Typeface.create(
+            if (urduCounterName) "serif" else "sans-serif-medium",
+            if (urduCounterName) Typeface.BOLD else Typeface.NORMAL
+        )
+        activeCounterLabel.textSize = if (urduCounterName) 19f else 15f
+        activeCounterLabel.textDirection = if (urduCounterName) View.TEXT_DIRECTION_RTL else View.TEXT_DIRECTION_LTR
+        activeCounterLabel.text = if (urduCounterName) "${counter.name}  ${if (counter.pinned) "★" else ""}  ▾"
+            else "${if (counter.pinned) "★ " else ""}${counter.name}   ▾"
         activeCounterLabel.contentDescription = "${counter.name}${if (counter.pinned) ", pinned" else ""}, tap to choose a counter"
         number.text = counter.value.toString()
-        number.contentDescription = "${counter.name}, count ${counter.value}"
+        number.contentDescription = "${counter.name}, count ${counter.value}. Tap to copy; long press to edit."
+        if (lastRenderedCounterId == counter.id && lastRenderedCount != null && lastRenderedCount != counter.value) {
+            number.animate().cancel()
+            number.scaleX = 0.94f
+            number.scaleY = 0.94f
+            number.alpha = 0.72f
+            number.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(180L).start()
+        }
+        lastRenderedCounterId = counter.id
+        lastRenderedCount = counter.value
         androidx.core.widget.TextViewCompat.setAutoSizeTextTypeUniformWithConfiguration(
             number, dp(40), dp(84), dp(2), android.util.TypedValue.COMPLEX_UNIT_PX
         )
         addButton.text = "＋  Add $stepSize"
         addButton.contentDescription = "Increase ${counter.name} by $stepSize"
-        addButton.background = rounded(counterAccent, dp(22))
-        stepLabel.text = "Each tap changes the count by $stepSize"
+        addButton.background = rippleBackground(counterAccent, dp(22))
+        addButton.setTextColor(if (darkMode) Color.rgb(6, 36, 38) else Color.WHITE)
+        stepLabel.text = "Tap step  ·  Long-press total to edit"
+        stepQuickButtons.forEach { chip ->
+            val selected = chip.tag == stepSize
+            chip.background = if (selected) rounded(accentColor(), dp(13)) else rippleBackground(surfaceColor(), dp(13))
+            chip.setTextColor(if (selected && darkMode) Color.rgb(6, 36, 38) else if (selected) Color.WHITE else primaryTextColor())
+            chip.contentDescription = "Set count increment to ${chip.tag}${if (selected) ", selected" else ""}"
+        }
         val midnight = Calendar.getInstance().apply {
             set(Calendar.HOUR_OF_DAY, 0)
             set(Calendar.MINUTE, 0)
@@ -1309,8 +1681,18 @@ class MainActivity : ComponentActivity() {
         val sessionDelta = counter.value.toLong() - (sessionStartValues[counter.id] ?: counter.value).toLong()
         activitySummary.text = "Today  ${signed(todayTotal)}   ·   7 days  ${signed(weekTotal)}\n🔥  $streak-day streak   ·   This session  ${signed(sessionDelta)}"
         activitySummary.contentDescription = "Today ${signed(todayTotal)}; last seven days ${signed(weekTotal)}; $streak-day activity streak; this session ${signed(sessionDelta)}. Tap for details."
+        val tasbeehRound = counter.tasbeehRound
         val goal = counter.goal
-        if (goal == null) {
+        if (tasbeehRound != null) {
+            val total = counter.value.coerceAtLeast(0)
+            val inRound = total % tasbeehRound
+            val roundNumber = total / tasbeehRound + 1
+            val progress = ((inRound.toDouble() / tasbeehRound.toDouble()) * 100).toInt().coerceIn(0, 100)
+            goalLabel.text = "Round $roundNumber  ·  $inRound / $tasbeehRound"
+            goalLabel.visibility = View.VISIBLE
+            goalProgress.setProgress(progress, true)
+            goalProgress.visibility = View.VISIBLE
+        } else if (goal == null) {
             goalLabel.visibility = View.GONE
             goalProgress.visibility = View.GONE
         } else {
@@ -1318,15 +1700,35 @@ class MainActivity : ComponentActivity() {
                 .toInt().coerceIn(0, 100)
             goalLabel.text = "Goal: ${counter.value.coerceAtLeast(0)} / $goal   ·   $progress%"
             goalLabel.visibility = View.VISIBLE
-            goalProgress.progress = progress
+            goalProgress.setProgress(progress, true)
             goalProgress.visibility = View.VISIBLE
+        }
+        dailyGoalProgress.progressTintList = android.content.res.ColorStateList.valueOf(counterAccent)
+        val dailyGoal = counter.dailyGoal
+        if (dailyGoal == null) {
+            dailyGoalLabel.visibility = View.GONE
+            dailyGoalProgress.visibility = View.GONE
+        } else {
+            val todayProgress = ((todayTotal.coerceAtLeast(0L).toDouble() / dailyGoal.toDouble()) * 100)
+                .toInt().coerceIn(0, 100)
+            dailyGoalLabel.text = "Today: ${todayTotal.coerceAtLeast(0L)} / $dailyGoal   ·   $todayProgress%"
+            dailyGoalLabel.setTextColor(counterAccent)
+            dailyGoalLabel.visibility = View.VISIBLE
+            dailyGoalProgress.setProgress(todayProgress, true)
+            dailyGoalProgress.visibility = View.VISIBLE
         }
         val undoCount = currentCounter().undoStack.size
         undoButton.text = if (undoCount > 0) "Undo ($undoCount)" else "Undo"
         undoButton.contentDescription = if (undoCount > 0) "Undo last change, $undoCount available" else "No count changes to undo"
         undoButton.isEnabled = undoCount > 0
         undoButton.alpha = if (undoButton.isEnabled) 1f else 0.5f
+        val redoCount = counter.redoStack.size
+        redoButton.text = if (redoCount > 0) "Redo ($redoCount)" else "Redo"
+        redoButton.contentDescription = if (redoCount > 0) "Redo last undone change, $redoCount available" else "No changes to redo"
+        redoButton.isEnabled = redoCount > 0
+        redoButton.alpha = if (redoButton.isEnabled) 1f else 0.5f
         renderCounterList()
+        CounterWidgetProvider.refreshAll(this)
     }
 
     private fun renderCounterList() {
@@ -1364,9 +1766,13 @@ class MainActivity : ComponentActivity() {
                 }
             }
             val name = TextView(this).apply {
-                text = "${if (item.pinned) "★  " else ""}${item.name}${if (selected) "  ·  Active" else ""}"
+                val urduName = containsUrduScript(item.name)
+                text = if (urduName) "${item.name}${if (item.pinned) "  ★" else ""}"
+                    else "${if (item.pinned) "★  " else ""}${item.name}${if (selected) "  ·  Active" else ""}"
                 textSize = 14f
-                typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                typeface = Typeface.create(if (urduName) "serif" else "sans-serif-medium", if (urduName) Typeface.BOLD else Typeface.NORMAL)
+                textSize = if (urduName) 17f else 14f
+                textDirection = if (urduName) View.TEXT_DIRECTION_RTL else View.TEXT_DIRECTION_LTR
                 setTextColor(if (selected) accentColor() else primaryTextColor())
                 maxLines = 1
                 ellipsize = android.text.TextUtils.TruncateAt.END
@@ -1444,7 +1850,9 @@ class MainActivity : ComponentActivity() {
             val change = if (entry.delta > 0) "+${entry.delta}" else entry.delta.toString()
             "${dateFormat.format(Date(entry.time))}  ·  $change  →  ${entry.value}"
         }.ifBlank { "No count changes recorded yet." }
+        val dailyProgress = today.sumOf { it.delta }.coerceAtLeast(0L)
         val details = "Today: ${changeSummary(today)}\n" +
+            "Daily target: ${counter.dailyGoal?.let { "$dailyProgress / $it" } ?: "Not set"}\n" +
             "Last 7 days: ${changeSummary(week)}\n" +
             "Activity streak: ${activityStreakDays(counter)} consecutive days\n" +
             "This session: ${counter.value.toLong() - (sessionStartValues[counter.id] ?: counter.value).toLong()} net change\n" +
@@ -1579,6 +1987,8 @@ class MainActivity : ComponentActivity() {
                 val name = item.optString("name", "Counter ${index + 1}").trim()
                     .take(32).ifBlank { "Counter ${index + 1}" }
                 val goal = item.optInt("goal", 0).takeIf { it > 0 }
+                val dailyGoal = item.optInt("dailyGoal", 0).takeIf { it > 0 }
+                val tasbeehRound = item.optInt("tasbeehRound", 0).takeIf { it in 1..1_000_000 }
                 val step = item.optInt("step", 1).coerceIn(1, 1_000_000)
                 val history = mutableListOf<CountEntry>()
                 val savedHistory = item.optJSONArray("history")
@@ -1600,10 +2010,18 @@ class MainActivity : ComponentActivity() {
                         undoStack.add(savedUndo.optInt(undoIndex, 0))
                     }
                 }
+                val redoStack = mutableListOf<Int>()
+                val savedRedo = item.optJSONArray("redoStack")
+                if (savedRedo != null) {
+                    val firstRedo = (savedRedo.length() - 20).coerceAtLeast(0)
+                    for (redoIndex in firstRedo until savedRedo.length()) {
+                        redoStack.add(savedRedo.optInt(redoIndex, 0))
+                    }
+                }
                 restoredCounters.add(Counter(
                     id, name, item.optInt("value", 0), goal, step, history,
                     item.optInt("colorIndex", index % COUNTER_COLORS.size).coerceIn(0, COUNTER_COLORS.lastIndex),
-                    item.optBoolean("pinned", false), undoStack
+                    item.optBoolean("pinned", false), undoStack, dailyGoal, redoStack, tasbeehRound
                 ))
             }
             require(restoredCounters.isNotEmpty()) { "Backup contains no usable counters" }
@@ -1666,6 +2084,8 @@ class MainActivity : ComponentActivity() {
             counters.forEach { counter ->
                 append("${counter.name}: ${counter.value}")
                 counter.goal?.let { append(" / goal $it") }
+                counter.dailyGoal?.let { append(" / daily target $it") }
+                counter.tasbeehRound?.let { append(" / Tasbeeh cycle $it") }
                 appendLine()
             }
         }.trim()
@@ -1684,6 +2104,20 @@ class MainActivity : ComponentActivity() {
     private fun rounded(color: Int, radius: Int) = GradientDrawable().apply {
         setColor(color)
         cornerRadius = radius.toFloat()
+    }
+
+    private fun rippleBackground(color: Int, radius: Int) = android.graphics.drawable.RippleDrawable(
+        android.content.res.ColorStateList.valueOf(if (darkMode) Color.rgb(52, 116, 118) else Color.rgb(191, 224, 223)),
+        rounded(color, radius),
+        rounded(Color.WHITE, radius)
+    )
+
+    private fun cardSurface(radius: Int) = GradientDrawable(
+        GradientDrawable.Orientation.TL_BR,
+        intArrayOf(if (darkMode) Color.rgb(20, 48, 51) else Color.WHITE, surfaceColor())
+    ).apply {
+        cornerRadius = dp(radius).toFloat()
+        setStroke(dp(1), if (darkMode) Color.rgb(37, 71, 73) else Color.rgb(226, 235, 235))
     }
 
     private fun matchWrap() = LinearLayout.LayoutParams(-1, -2)
