@@ -1,5 +1,5 @@
 <appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
-    android:description="View your active Number Counter from the home screen"
+    android:description="@string/counter_widget_description"
     android:initialKeyguardLayout="@layout/counter_widget"
     android:initialLayout="@layout/counter_widget"
     android:minWidth="180dp"
