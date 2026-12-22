@@ -830,7 +830,7 @@ class MainActivity : ComponentActivity() {
                     "Set current count" -> showSetCurrentCount()
                     "Pin current counter", "Unpin current counter" -> toggleCurrentCounterPin()
                     "Set a target" -> showSetTarget()
-                    "Set a daily target" -> showSetDailyTarget()
+                    "Set a daily target" -> showSetDailyGoal()
                     "Set Tasbeeh cycle" -> showTasbeehCyclePicker()
                     "History & stats" -> showHistoryAndStats()
                     "Set counter color" -> showCounterColorPicker()
