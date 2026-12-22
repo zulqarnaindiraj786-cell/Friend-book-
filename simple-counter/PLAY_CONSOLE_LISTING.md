@@ -12,13 +12,15 @@ Use this as publisher-side copy and a checklist, not as a promise of approval. T
 **Full description:**
 > Keep everyday tallies organized with Number Counter.
 >
-> • Create and switch between up to 20 counters.
+> • Create and switch between up to 20 counters, with quick-start presets for hydration, steps, workouts, reading, and tasks.
 > • Save each counter and its value locally on your device.
-> • Rename counters and choose a different tap step for each one, including custom values.
+> • Rename, color-code, and pin counters; choose a different tap step for each one, including custom values.
+> • Set a count directly when you need to correct or initialize a tally.
 > • Set an optional goal and see your progress.
-> • Undo the last change and confirm before resetting a counter.
-> • Share a plain-text summary of your counters when you choose.
-> • Choose light or dark mode, haptic feedback, and a soft or classic tap sound.
+> • Review today's and 7-day increases/decreases, then export activity history as CSV.
+> • Undo up to 20 recent changes per counter, with undo history saved between sessions; confirm before resetting.
+> • Share a plain-text summary or export/restore a JSON backup with the system file picker.
+> • Choose light or dark mode, haptic feedback, a soft or classic tap sound, and optional keep-screen-awake mode.
 > • Hear an optional chime when a counter reaches its saved goal.
 >
 > No account is needed. The app works offline, has no ads, and does not send counter values or settings to a server. Your counters and preferences stay in the app on your device.

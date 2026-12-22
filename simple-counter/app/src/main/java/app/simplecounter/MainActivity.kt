@@ -1,7 +1,8 @@
 package app.simplecounter
 
-import android.app.Activity
 import android.app.AlertDialog
+import androidx.activity.ComponentActivity
+import androidx.activity.result.contract.ActivityResultContracts
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -13,6 +14,7 @@ import android.os.Bundle
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
 import android.view.View
+import android.view.WindowManager
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -26,8 +28,12 @@ import android.widget.Toast
 import android.text.InputType
 import org.json.JSONArray
 import org.json.JSONObject
+import java.text.DateFormat
+import java.util.Calendar
+import java.util.Date
+import java.util.Locale
 
-class MainActivity : Activity() {
+class MainActivity : ComponentActivity() {
     private companion object {
         const val PRIVACY_POLICY_URL = "https://telegra.ph/Privacy-Policy-for-Number-Counter-12-17"
         const val COUNTERS_KEY = "saved_counters_v1"
@@ -37,15 +43,42 @@ class MainActivity : Activity() {
         const val SOUND_STYLE_KEY = "sound_feedback_style"
         const val STEP_KEY = "count_step"
         const val DARK_MODE_KEY = "dark_mode"
+        const val KEEP_SCREEN_ON_KEY = "keep_screen_on"
         const val MAX_COUNTERS = 20
+        const val BACKUP_FORMAT = "number-counter-backup"
+        const val BACKUP_VERSION = 1
+        const val MAX_BACKUP_CHARS = 1_000_000
+        val COUNTER_COLOR_NAMES = arrayOf("Blue", "Green", "Orange", "Rose", "Purple", "Teal")
+        val COUNTER_COLORS = intArrayOf(
+            Color.rgb(49, 87, 213), Color.rgb(20, 138, 103), Color.rgb(194, 97, 24),
+            Color.rgb(195, 66, 99), Color.rgb(118, 81, 201), Color.rgb(8, 126, 139)
+        )
     }
+
+    private data class CounterPreset(val name: String, val goal: Int, val step: Int, val description: String)
+
+    private data class ImportedBackup(
+        val counters: MutableList<Counter>,
+        val activeCounterId: Long,
+        val hapticsEnabled: Boolean,
+        val soundFeedbackEnabled: Boolean,
+        val soundStyle: Int,
+        val darkMode: Boolean,
+        val keepScreenOn: Boolean
+    )
+
+    private data class CountEntry(val delta: Long, val value: Int, val time: Long)
 
     private data class Counter(
         val id: Long,
         var name: String,
         var value: Int,
         var goal: Int? = null,
-        var step: Int = 1
+        var step: Int = 1,
+        val history: MutableList<CountEntry> = mutableListOf(),
+        var colorIndex: Int = 0,
+        var pinned: Boolean = false,
+        val undoStack: MutableList<Int> = mutableListOf()
     )
 
     private val counters = mutableListOf<Counter>()
@@ -57,9 +90,19 @@ class MainActivity : Activity() {
     private var soundPool: SoundPool? = null
     private var soundIds = IntArray(0)
     private val loadedSoundIds = mutableSetOf<Int>()
+    private val exportBackupLauncher = registerForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json")
+    ) { uri -> uri?.let(::writeBackupFile) }
+    private val exportHistoryLauncher = registerForActivityResult(
+        ActivityResultContracts.CreateDocument("text/csv")
+    ) { uri -> uri?.let(::writeHistoryCsv) }
+    private val importBackupLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri -> uri?.let(::readBackupFile) }
+    private var pendingImport: ImportedBackup? = null
     private var darkMode = false
+    private var keepScreenOn = false
     private var stepSize = 1
-    private var previousValue: Int? = null
 
     private lateinit var number: TextView
     private lateinit var activeCounterLabel: TextView
@@ -72,6 +115,7 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         loadLocalSettingsAndCounters()
         initializeSoundEffects()
+        updateKeepScreenOnFlag()
         WindowCompat.setDecorFitsSystemWindows(window, false)
         applySystemBars()
         buildScreen()
@@ -82,6 +126,14 @@ class MainActivity : Activity() {
         val insetsController = WindowCompat.getInsetsController(window, window.decorView)
         insetsController.isAppearanceLightStatusBars = !darkMode
         insetsController.isAppearanceLightNavigationBars = !darkMode
+    }
+
+    private fun updateKeepScreenOnFlag() {
+        if (keepScreenOn) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        } else {
+            window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
     }
 
     private fun initializeSoundEffects() {
@@ -143,6 +195,7 @@ class MainActivity : Activity() {
         soundFeedbackEnabled = prefs.getBoolean(SOUND_ENABLED_KEY, true)
         soundStyle = prefs.getInt(SOUND_STYLE_KEY, 0).coerceIn(0, 1)
         darkMode = prefs.getBoolean(DARK_MODE_KEY, false)
+        keepScreenOn = prefs.getBoolean(KEEP_SCREEN_ON_KEY, false)
         stepSize = prefs.getInt(STEP_KEY, 1).coerceIn(1, 100)
         val saved = prefs.getString(COUNTERS_KEY, null)
         if (!saved.isNullOrBlank()) {
@@ -153,8 +206,32 @@ class MainActivity : Activity() {
                     val id = item.optLong("id", 0L)
                     val name = item.optString("name", "").take(32)
                     val goal = item.optInt("goal", 0).takeIf { it > 0 }
+                    val history = mutableListOf<CountEntry>()
+                    val savedHistory = item.optJSONArray("history")
+                    if (savedHistory != null) {
+                        for (eventIndex in 0 until savedHistory.length()) {
+                            val event = savedHistory.optJSONObject(eventIndex) ?: continue
+                            val time = event.optLong("time", 0L)
+                            if (time > 0L) {
+                                history.add(CountEntry(event.optLong("delta", 0L), event.optInt("value", 0), time))
+                            }
+                        }
+                    }
+                    val undoStack = mutableListOf<Int>()
+                    val savedUndo = item.optJSONArray("undoStack")
+                    if (savedUndo != null) {
+                        val firstUndo = (savedUndo.length() - 20).coerceAtLeast(0)
+                        for (undoIndex in firstUndo until savedUndo.length()) {
+                            undoStack.add(savedUndo.optInt(undoIndex, 0))
+                        }
+                    }
                     if (id > 0 && name.isNotBlank()) {
-                        counters.add(Counter(id, name, item.optInt("value", 0), goal, item.optInt("step", stepSize).coerceIn(1, 1_000_000)))
+                        counters.add(Counter(
+                            id, name, item.optInt("value", 0), goal,
+                            item.optInt("step", stepSize).coerceIn(1, 1_000_000), history,
+                            item.optInt("colorIndex", index % COUNTER_COLORS.size).coerceIn(0, COUNTER_COLORS.lastIndex),
+                            item.optBoolean("pinned", false), undoStack
+                        ))
                     }
                 }
             }
@@ -323,13 +400,13 @@ class MainActivity : Activity() {
         }
 
     private fun showCounterChooser() {
-        val labels = counters.map { "${it.name}   ·   ${it.value}" }.toTypedArray()
+        val shownCounters = counters.sortedByDescending { it.pinned }
+        val labels = shownCounters.map { "${if (it.pinned) "★ " else ""}${it.name}   ·   ${it.value}" }.toTypedArray()
         dialogBuilder()
             .setTitle("Choose a counter")
             .setItems(labels) { _, selected ->
-                activeCounterId = counters[selected].id
+                activeCounterId = shownCounters[selected].id
                 stepSize = currentCounter().step
-                previousValue = null
                 saveCounters()
                 renderCounter()
             }
@@ -340,7 +417,8 @@ class MainActivity : Activity() {
     }
 
     private fun showManageCounters() {
-        val actions = mutableListOf("Add another counter", "Rename current counter", "Set a target", "Share counter summary")
+        val pinAction = if (currentCounter().pinned) "Unpin current counter" else "Pin current counter"
+        val actions = mutableListOf("Add another counter", "Create from preset", "Rename current counter", "Set current count", "Set a target", "History & stats", "Set counter color", pinAction, "Back up / restore", "Export history CSV", "Share counter summary")
         if (currentCounter().goal != null) actions.add("Clear target")
         if (counters.size > 1) actions.add("Delete current counter")
         dialogBuilder()
@@ -348,8 +426,15 @@ class MainActivity : Activity() {
             .setItems(actions.toTypedArray()) { _, selected ->
                 when (actions[selected]) {
                     "Add another counter" -> addCounter()
+                    "Create from preset" -> showCounterPresets()
                     "Rename current counter" -> showRenameCounter()
+                    "Set current count" -> showSetCurrentCount()
+                    "Pin current counter", "Unpin current counter" -> toggleCurrentCounterPin()
                     "Set a target" -> showSetTarget()
+                    "History & stats" -> showHistoryAndStats()
+                    "Set counter color" -> showCounterColorPicker()
+                    "Back up / restore" -> showBackupOptions()
+                    "Export history CSV" -> exportHistoryCsv()
                     "Share counter summary" -> shareCounterSummary()
                     "Clear target" -> clearTarget()
                     "Delete current counter" -> confirmDeleteCounter()
@@ -357,6 +442,67 @@ class MainActivity : Activity() {
             }
             .setNegativeButton("Close", null)
             .show()
+    }
+
+    private fun showCounterColorPicker() {
+        val counter = currentCounter()
+        dialogBuilder()
+            .setTitle("Color for ${counter.name}")
+            .setSingleChoiceItems(COUNTER_COLOR_NAMES, counter.colorIndex) { dialog, selected ->
+                counter.colorIndex = selected
+                saveCounters()
+                renderCounter()
+                dialog.dismiss()
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun toggleCurrentCounterPin() {
+        val counter = currentCounter()
+        counter.pinned = !counter.pinned
+        saveCounters()
+        renderCounter()
+        Toast.makeText(this, if (counter.pinned) "${counter.name} pinned to the top." else "${counter.name} unpinned.", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun showSetCurrentCount() {
+        val counter = currentCounter()
+        val input = EditText(this).apply {
+            inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_SIGNED
+            setTextColor(primaryTextColor())
+            setHintTextColor(secondaryTextColor())
+            backgroundTintList = android.content.res.ColorStateList.valueOf(accentColor())
+            hint = "Enter the new count"
+            setText(counter.value.toString())
+            setSelection(text.length)
+        }
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(24), dp(4), dp(24), 0)
+            addView(input, matchWrap())
+        }
+        val dialog = dialogBuilder()
+            .setTitle("Set ${counter.name} count")
+            .setMessage("You can enter a positive or negative whole number. This change will be saved in history and can be undone.")
+            .setView(panel)
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Set count", null)
+            .show()
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+            val newValue = input.text.toString().trim().toIntOrNull()
+            if (newValue == null) {
+                input.error = "Enter a whole number"
+            } else {
+                val oldValue = counter.value
+                counter.value = newValue
+                if (newValue != oldValue) pushUndoValue(counter, oldValue)
+                recordCountChange(counter, oldValue, newValue)
+                saveCounters()
+                renderCounter()
+                dialog.dismiss()
+            }
+        }
     }
 
     private fun showRenameCounter() {
@@ -437,15 +583,43 @@ class MainActivity : Activity() {
         renderCounter()
     }
 
+    private fun showCounterPresets() {
+        val presets = listOf(
+            CounterPreset("Water glasses", 8, 1, "Daily hydration tally"),
+            CounterPreset("Daily steps", 10_000, 500, "Track steps in 500-step batches"),
+            CounterPreset("Workout reps", 100, 10, "Count repetitions in sets of ten"),
+            CounterPreset("Books read", 12, 1, "Yearly reading goal"),
+            CounterPreset("Tasks completed", 5, 1, "Daily task tally")
+        )
+        dialogBuilder()
+            .setTitle("Start with a preset")
+            .setItems(presets.map { "${it.name}   ·   ${it.description}" }.toTypedArray()) { _, selected ->
+                if (counters.size >= MAX_COUNTERS) {
+                    Toast.makeText(this, "You can create up to $MAX_COUNTERS counters.", Toast.LENGTH_SHORT).show()
+                    return@setItems
+                }
+                val preset = presets[selected]
+                val id = nextCounterId++
+                val colorIndex = counters.size % COUNTER_COLORS.size
+                counters.add(Counter(id, preset.name, 0, preset.goal, preset.step, colorIndex = colorIndex))
+                activeCounterId = id
+                stepSize = preset.step
+                getPreferences(MODE_PRIVATE).edit().putInt(STEP_KEY, stepSize).apply()
+                saveCounters()
+                renderCounter()
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
     private fun addCounter() {
         if (counters.size >= MAX_COUNTERS) {
             Toast.makeText(this, "You can create up to $MAX_COUNTERS counters.", Toast.LENGTH_SHORT).show()
             return
         }
         val id = nextCounterId++
-        counters.add(Counter(id, "Counter $id", 0, step = stepSize))
+        counters.add(Counter(id, "Counter $id", 0, step = stepSize, colorIndex = counters.size % COUNTER_COLORS.size))
         activeCounterId = id
-        previousValue = null
         saveCounters()
         renderCounter()
     }
@@ -461,7 +635,6 @@ class MainActivity : Activity() {
                 counters.removeAll { it.id == deletedId }
                 activeCounterId = counters.first().id
                 stepSize = currentCounter().step
-                previousValue = null
                 saveCounters()
                 renderCounter()
             }
@@ -484,6 +657,19 @@ class MainActivity : Activity() {
         haptics.setTextColor(primaryTextColor())
         haptics.buttonTintList = android.content.res.ColorStateList.valueOf(accentColor())
         content.addView(haptics, matchWrap())
+
+        val keepScreenAwake = CheckBox(this).apply {
+            text = "Keep screen awake while counting"
+            isChecked = keepScreenOn
+            setOnCheckedChangeListener { _, enabled ->
+                keepScreenOn = enabled
+                getPreferences(MODE_PRIVATE).edit().putBoolean(KEEP_SCREEN_ON_KEY, enabled).apply()
+                updateKeepScreenOnFlag()
+            }
+        }
+        keepScreenAwake.setTextColor(primaryTextColor())
+        keepScreenAwake.buttonTintList = android.content.res.ColorStateList.valueOf(accentColor())
+        content.addView(keepScreenAwake, matchWrap())
 
         val soundFeedback = CheckBox(this).apply {
             text = "Sound feedback on count taps"
@@ -541,7 +727,7 @@ class MainActivity : Activity() {
         content.addView(manage, matchWrap())
 
         val about = TextView(this).apply {
-            text = "Number Counter  •  Version 2.0\nWorks offline. Counters, targets, and settings stay on this device."
+            text = "Number Counter  •  Version 2.7\nWorks offline. Counters, targets, and settings stay on this device."
             textSize = 14f
             setTextColor(secondaryTextColor())
             setPadding(0, dp(8), 0, dp(12))
@@ -653,12 +839,18 @@ class MainActivity : Activity() {
         renderCounter()
     }
 
+    private fun pushUndoValue(counter: Counter, value: Int) {
+        counter.undoStack.add(value)
+        while (counter.undoStack.size > 20) counter.undoStack.removeAt(0)
+    }
+
     private fun changeCount(delta: Int) {
         val counter = currentCounter()
         val oldValue = counter.value
-        previousValue = oldValue
         counter.value = (counter.value.toLong() + delta.toLong())
             .coerceIn(Int.MIN_VALUE.toLong(), Int.MAX_VALUE.toLong()).toInt()
+        if (counter.value != oldValue) pushUndoValue(counter, oldValue)
+        recordCountChange(counter, oldValue, counter.value)
         if (hapticsEnabled) window.decorView.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
         playTapSound()
         if (counter.goal != null && oldValue < counter.goal!! && counter.value >= counter.goal!!) {
@@ -670,9 +862,11 @@ class MainActivity : Activity() {
     }
 
     private fun undoLastChange() {
-        val previous = previousValue ?: return
-        currentCounter().value = previous
-        previousValue = null
+        val counter = currentCounter()
+        if (counter.undoStack.isEmpty()) return
+        val oldValue = counter.value
+        counter.value = counter.undoStack.removeAt(counter.undoStack.lastIndex)
+        recordCountChange(counter, oldValue, counter.value)
         if (hapticsEnabled) window.decorView.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
         playTapSound()
         saveCounters()
@@ -686,8 +880,11 @@ class MainActivity : Activity() {
             .setMessage("Only this counter will be reset. Other counters will stay unchanged.")
             .setNegativeButton("Cancel", null)
             .setPositiveButton("Reset") { _, _ ->
-                previousValue = currentCounter().value
-                currentCounter().value = 0
+                val counter = currentCounter()
+                val oldValue = counter.value
+                pushUndoValue(counter, oldValue)
+                counter.value = 0
+                recordCountChange(counter, oldValue, counter.value)
                 saveCounters()
                 renderCounter()
             }
@@ -696,27 +893,60 @@ class MainActivity : Activity() {
 
     private fun currentCounter() = counters.first { it.id == activeCounterId }
 
-    private fun saveCounters() {
-        val array = JSONArray()
+    private fun countersAsJson() = JSONArray().apply {
         counters.forEach { counter ->
-            array.put(JSONObject().apply {
+            put(JSONObject().apply {
                 put("id", counter.id)
                 put("name", counter.name)
                 put("value", counter.value)
                 put("step", counter.step)
+                put("colorIndex", counter.colorIndex)
+                put("pinned", counter.pinned)
+                put("undoStack", JSONArray().apply { counter.undoStack.forEach { put(it) } })
                 counter.goal?.let { put("goal", it) }
+                put("history", JSONArray().apply {
+                    counter.history.forEach { entry ->
+                        put(JSONObject().apply {
+                            put("delta", entry.delta)
+                            put("value", entry.value)
+                            put("time", entry.time)
+                        })
+                    }
+                })
             })
         }
+    }
+
+    private fun saveCounters() {
         getPreferences(MODE_PRIVATE).edit()
-            .putString(COUNTERS_KEY, array.toString())
+            .putString(COUNTERS_KEY, countersAsJson().toString())
             .putLong(ACTIVE_COUNTER_KEY, activeCounterId)
             .apply()
     }
 
+    private fun counterAccentColor(counter: Counter): Int {
+        val base = COUNTER_COLORS[counter.colorIndex.coerceIn(0, COUNTER_COLORS.lastIndex)]
+        return if (darkMode) blendColors(base, Color.WHITE, 0.35f) else base
+    }
+
+    private fun blendColors(foreground: Int, background: Int, foregroundWeight: Float): Int {
+        val backgroundWeight = 1f - foregroundWeight
+        return Color.rgb(
+            (Color.red(foreground) * foregroundWeight + Color.red(background) * backgroundWeight).toInt(),
+            (Color.green(foreground) * foregroundWeight + Color.green(background) * backgroundWeight).toInt(),
+            (Color.blue(foreground) * foregroundWeight + Color.blue(background) * backgroundWeight).toInt()
+        )
+    }
+
     private fun renderCounter() {
         val counter = currentCounter()
-        activeCounterLabel.text = "${counter.name}   ▾"
-        activeCounterLabel.contentDescription = "${counter.name}, tap to choose a counter"
+        val counterAccent = counterAccentColor(counter)
+        activeCounterLabel.setTextColor(counterAccent)
+        activeCounterLabel.background = rounded(blendColors(counterAccent, pageColor(), 0.14f), dp(18))
+        goalLabel.setTextColor(counterAccent)
+        goalProgress.progressTintList = android.content.res.ColorStateList.valueOf(counterAccent)
+        activeCounterLabel.text = "${if (counter.pinned) "★ " else ""}${counter.name}   ▾"
+        activeCounterLabel.contentDescription = "${counter.name}${if (counter.pinned) ", pinned" else ""}, tap to choose a counter"
         number.text = counter.value.toString()
         number.contentDescription = "${counter.name}, count ${counter.value}"
         stepLabel.text = "Each tap changes the count by $stepSize"
@@ -732,8 +962,254 @@ class MainActivity : Activity() {
             goalProgress.progress = progress
             goalProgress.visibility = View.VISIBLE
         }
-        undoButton.isEnabled = previousValue != null
+        val undoCount = currentCounter().undoStack.size
+        undoButton.text = if (undoCount > 0) "Undo ($undoCount)" else "Undo"
+        undoButton.contentDescription = if (undoCount > 0) "Undo last change, $undoCount available" else "No count changes to undo"
+        undoButton.isEnabled = undoCount > 0
         undoButton.alpha = if (undoButton.isEnabled) 1f else 0.5f
+    }
+
+    private fun recordCountChange(counter: Counter, oldValue: Int, newValue: Int) {
+        if (oldValue == newValue) return
+        counter.history.add(CountEntry(newValue.toLong() - oldValue.toLong(), newValue, System.currentTimeMillis()))
+        while (counter.history.size > 100) counter.history.removeAt(0)
+    }
+
+    private fun changeSummary(entries: List<CountEntry>): String {
+        val increases = entries.filter { it.delta > 0 }.sumOf { it.delta }
+        val decreases = entries.filter { it.delta < 0 }.sumOf { -it.delta }
+        return "+$increases / −$decreases (${entries.size} changes)"
+    }
+
+    private fun showHistoryAndStats() {
+        val counter = currentCounter()
+        val startOfToday = Calendar.getInstance().apply {
+            set(Calendar.HOUR_OF_DAY, 0)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
+        val today = counter.history.filter { it.time >= startOfToday }
+        val startOfWeek = Calendar.getInstance().apply {
+            timeInMillis = startOfToday
+            add(Calendar.DAY_OF_YEAR, -6)
+        }.timeInMillis
+        val week = counter.history.filter { it.time >= startOfWeek }
+        val dateFormat = DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT)
+        val recent = counter.history.asReversed().take(20).joinToString("\n") { entry ->
+            val change = if (entry.delta > 0) "+${entry.delta}" else entry.delta.toString()
+            "${dateFormat.format(Date(entry.time))}  ·  $change  →  ${entry.value}"
+        }.ifBlank { "No count changes recorded yet." }
+        val details = "Today: ${changeSummary(today)}\n" +
+            "Last 7 days: ${changeSummary(week)}\n" +
+            "Saved history: ${changeSummary(counter.history)} (up to 100 entries)\n" +
+            "Current count: ${counter.value}\n" +
+            "Showing the latest ${minOf(20, counter.history.size)} saved changes.\n\n$recent"
+        val builder = dialogBuilder()
+            .setTitle("${counter.name} · History & stats")
+            .setMessage(details)
+            .setPositiveButton("Done", null)
+        if (counter.history.isNotEmpty()) {
+            builder.setNegativeButton("Clear history") { _, _ ->
+                dialogBuilder()
+                    .setTitle("Clear ${counter.name} history?")
+                    .setMessage("This removes saved activity entries. The current count will not change.")
+                    .setNegativeButton("Cancel", null)
+                    .setPositiveButton("Clear") { _, _ ->
+                        counter.history.clear()
+                        saveCounters()
+                        Toast.makeText(this, "History cleared. Count unchanged.", Toast.LENGTH_SHORT).show()
+                    }
+                    .show()
+            }
+        }
+        builder.show()
+    }
+
+    private fun exportHistoryCsv() {
+        if (counters.all { it.history.isEmpty() }) {
+            Toast.makeText(this, "No count history to export yet.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        exportHistoryLauncher.launch("Number-Counter-history.csv")
+    }
+
+    private fun csvField(value: String) = "\"${value.replace("\"", "\"\"")}\""
+
+    private fun writeHistoryCsv(uri: Uri) {
+        runCatching {
+            val dateFormat = java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSSZ", Locale.US)
+            val writer = (contentResolver.openOutputStream(uri) ?: error("Could not open CSV destination"))
+                .bufferedWriter(Charsets.UTF_8)
+            writer.use {
+                it.appendLine("counter,timestamp,change,current_value,goal_at_export")
+                counters.flatMap { counter -> counter.history.map { entry -> counter to entry } }
+                    .sortedBy { it.second.time }
+                    .forEach { (counter, entry) ->
+                        val goal = counter.goal?.toString().orEmpty()
+                        val change = if (entry.delta > 0) "+${entry.delta}" else entry.delta.toString()
+                        it.appendLine(listOf(
+                            csvField(counter.name),
+                            csvField(dateFormat.format(Date(entry.time))),
+                            csvField(change),
+                            entry.value.toString(),
+                            goal
+                        ).joinToString(","))
+                    }
+            }
+        }.onSuccess {
+            Toast.makeText(this, "History CSV exported.", Toast.LENGTH_SHORT).show()
+        }.onFailure {
+            Toast.makeText(this, "Could not export the history CSV.", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun showBackupOptions() {
+        dialogBuilder()
+            .setTitle("Offline counter backup")
+            .setMessage("Export your counters and settings to a JSON file, or restore them later. No account or server is used.")
+            .setNegativeButton("Import backup") { _, _ ->
+                importBackupLauncher.launch(arrayOf("application/json", "text/plain", "application/octet-stream"))
+            }
+            .setPositiveButton("Export backup") { _, _ ->
+                exportBackupLauncher.launch("Number-Counter-backup.json")
+            }
+            .show()
+    }
+
+    private fun writeBackupFile(uri: Uri) {
+        runCatching {
+            val document = JSONObject().apply {
+                put("format", BACKUP_FORMAT)
+                put("formatVersion", BACKUP_VERSION)
+                put("exportedAt", System.currentTimeMillis())
+                put("activeCounterId", activeCounterId)
+                put("counters", countersAsJson())
+                put("settings", JSONObject().apply {
+                    put("hapticsEnabled", hapticsEnabled)
+                    put("soundFeedbackEnabled", soundFeedbackEnabled)
+                    put("soundStyle", soundStyle)
+                    put("darkMode", darkMode)
+                    put("keepScreenOn", keepScreenOn)
+                })
+            }
+            val output = contentResolver.openOutputStream(uri) ?: error("Could not open backup destination")
+            output.bufferedWriter(Charsets.UTF_8).use { it.write(document.toString(2)) }
+        }.onSuccess {
+            Toast.makeText(this, "Backup exported.", Toast.LENGTH_SHORT).show()
+        }.onFailure {
+            Toast.makeText(this, "Could not write the backup file.", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun readBackupFile(uri: Uri) {
+        val result = runCatching {
+            val input = contentResolver.openInputStream(uri) ?: error("Could not open backup")
+            val contents = input.bufferedReader(Charsets.UTF_8).use { reader ->
+                val text = StringBuilder()
+                val buffer = CharArray(8_192)
+                while (true) {
+                    val count = reader.read(buffer)
+                    if (count < 0) break
+                    require(text.length + count <= MAX_BACKUP_CHARS) { "Backup is too large" }
+                    text.append(buffer, 0, count)
+                }
+                text.toString()
+            }
+            val document = JSONObject(contents)
+            require(document.optString("format") == BACKUP_FORMAT) { "Not a Number Counter backup" }
+            require(document.optInt("formatVersion", -1) == BACKUP_VERSION) { "Unsupported backup format" }
+            val source = document.optJSONArray("counters") ?: error("Backup has no counters")
+            require(source.length() in 1..MAX_COUNTERS) { "Backup counter count is invalid" }
+            val restoredCounters = mutableListOf<Counter>()
+            val usedIds = mutableSetOf<Long>()
+            for (index in 0 until source.length()) {
+                val item = source.optJSONObject(index) ?: continue
+                var id = item.optLong("id", index + 1L).coerceAtLeast(1L)
+                if (!usedIds.add(id)) {
+                    id = (usedIds.maxOrNull() ?: 0L) + 1L
+                    usedIds.add(id)
+                }
+                val name = item.optString("name", "Counter ${index + 1}").trim()
+                    .take(32).ifBlank { "Counter ${index + 1}" }
+                val goal = item.optInt("goal", 0).takeIf { it > 0 }
+                val step = item.optInt("step", 1).coerceIn(1, 1_000_000)
+                val history = mutableListOf<CountEntry>()
+                val savedHistory = item.optJSONArray("history")
+                if (savedHistory != null) {
+                    val firstIndex = (savedHistory.length() - 100).coerceAtLeast(0)
+                    for (historyIndex in firstIndex until savedHistory.length()) {
+                        val entry = savedHistory.optJSONObject(historyIndex) ?: continue
+                        val time = entry.optLong("time", 0L)
+                        if (time > 0L) {
+                            history.add(CountEntry(entry.optLong("delta", 0L), entry.optInt("value", 0), time))
+                        }
+                    }
+                }
+                val undoStack = mutableListOf<Int>()
+                val savedUndo = item.optJSONArray("undoStack")
+                if (savedUndo != null) {
+                    val firstUndo = (savedUndo.length() - 20).coerceAtLeast(0)
+                    for (undoIndex in firstUndo until savedUndo.length()) {
+                        undoStack.add(savedUndo.optInt(undoIndex, 0))
+                    }
+                }
+                restoredCounters.add(Counter(
+                    id, name, item.optInt("value", 0), goal, step, history,
+                    item.optInt("colorIndex", index % COUNTER_COLORS.size).coerceIn(0, COUNTER_COLORS.lastIndex),
+                    item.optBoolean("pinned", false), undoStack
+                ))
+            }
+            require(restoredCounters.isNotEmpty()) { "Backup contains no usable counters" }
+            val settings = document.optJSONObject("settings") ?: JSONObject()
+            ImportedBackup(
+                counters = restoredCounters,
+                activeCounterId = document.optLong("activeCounterId", restoredCounters.first().id),
+                hapticsEnabled = settings.optBoolean("hapticsEnabled", hapticsEnabled),
+                soundFeedbackEnabled = settings.optBoolean("soundFeedbackEnabled", soundFeedbackEnabled),
+                soundStyle = settings.optInt("soundStyle", soundStyle).coerceIn(0, 1),
+                darkMode = settings.optBoolean("darkMode", darkMode),
+                keepScreenOn = settings.optBoolean("keepScreenOn", keepScreenOn)
+            )
+        }
+        result.onSuccess { backup -> confirmBackupRestore(backup) }
+            .onFailure {
+                Toast.makeText(this, "That file is not a valid Number Counter backup.", Toast.LENGTH_LONG).show()
+            }
+    }
+
+    private fun confirmBackupRestore(backup: ImportedBackup) {
+        pendingImport = backup
+        dialogBuilder()
+            .setTitle("Restore counter backup?")
+            .setMessage("This will replace the ${counters.size} counters currently on this device with ${backup.counters.size} counters from the selected backup.")
+            .setNegativeButton("Cancel") { _, _ -> pendingImport = null }
+            .setPositiveButton("Restore") { _, _ ->
+                val selectedBackup = pendingImport ?: return@setPositiveButton
+                pendingImport = null
+                counters.clear()
+                counters.addAll(selectedBackup.counters)
+                activeCounterId = counters.firstOrNull { it.id == selectedBackup.activeCounterId }?.id ?: counters.first().id
+                stepSize = currentCounter().step
+                hapticsEnabled = selectedBackup.hapticsEnabled
+                soundFeedbackEnabled = selectedBackup.soundFeedbackEnabled
+                soundStyle = selectedBackup.soundStyle
+                darkMode = selectedBackup.darkMode
+                keepScreenOn = selectedBackup.keepScreenOn
+                updateKeepScreenOnFlag()
+                getPreferences(MODE_PRIVATE).edit()
+                    .putBoolean(HAPTICS_KEY, hapticsEnabled)
+                    .putBoolean(SOUND_ENABLED_KEY, soundFeedbackEnabled)
+                    .putInt(SOUND_STYLE_KEY, soundStyle)
+                    .putBoolean(DARK_MODE_KEY, darkMode)
+                    .putBoolean(KEEP_SCREEN_ON_KEY, keepScreenOn)
+                    .putInt(STEP_KEY, stepSize)
+                    .apply()
+                saveCounters()
+                Toast.makeText(this, "Backup restored.", Toast.LENGTH_SHORT).show()
+                window.decorView.post { recreate() }
+            }
+            .show()
     }
 
     private fun shareCounterSummary() {
