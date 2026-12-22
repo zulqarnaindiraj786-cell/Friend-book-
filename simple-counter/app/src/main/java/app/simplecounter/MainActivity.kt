@@ -563,7 +563,7 @@ class MainActivity : ComponentActivity() {
         val counterSearch = EditText(this).apply {
             hint = "Search counters"
             textSize = 15f
-            singleLine = true
+            isSingleLine = true
             setPadding(dp(14), 0, dp(14), 0)
             setTextColor(primaryTextColor())
             setHintTextColor(secondaryTextColor())
@@ -670,7 +670,7 @@ class MainActivity : ComponentActivity() {
             isFillViewport = true
             clipToPadding = false
             setBackgroundColor(pageColor())
-            addView(page, android.widget.ScrollView.LayoutParams(-1, -2))
+            addView(page, android.widget.FrameLayout.LayoutParams(-1, -2))
         }
         setContentView(scrollContainer)
     }
@@ -1068,7 +1068,7 @@ class MainActivity : ComponentActivity() {
 
         val settingsScroll = android.widget.ScrollView(this).apply {
             isFillViewport = true
-            addView(content, android.widget.ScrollView.LayoutParams(-1, -2))
+            addView(content, android.widget.FrameLayout.LayoutParams(-1, -2))
         }
         val settingsDialog = dialogBuilder()
             .setTitle("Settings")
