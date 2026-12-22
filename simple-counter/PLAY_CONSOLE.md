@@ -7,7 +7,7 @@ This checklist records what the app bundle/source currently supports. It does no
 - Target and compile SDK: API 36; min SDK: API 24.
 - Requests no Android permissions. The launcher manifest is checked in CI for permissions.
 - No account, ads, analytics SDK, network client, cloud sync, or database.
-- Supports up to 20 named counters, locally saved counts, configurable tap steps, optional per-counter goal progress, light/dark themes, reset confirmation, and undo for the last change. Counter values, goal targets, and haptics preferences stay in app-private on-device preferences and are never sent off-device.
+- Supports up to 20 named counters, locally saved counts, configurable tap steps, optional per-counter goal progress, light/dark themes, optional haptic/sound feedback with selectable tap sounds and a goal-reached chime, reset confirmation, and undo for the last change. Counter values, goal targets, and haptics preferences stay in app-private on-device preferences and are never sent off-device.
 - Privacy Policy opens from the app and is also hosted at: https://telegra.ph/Privacy-Policy-for-Number-Counter-12-17
 - Confirm the policy contact email is monitored and keep the policy accurate if app behavior or included SDKs change.
 

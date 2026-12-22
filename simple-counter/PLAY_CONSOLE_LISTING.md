@@ -17,7 +17,8 @@ Use this as publisher-side copy and a checklist, not as a promise of approval. T
 > • Set an optional goal and see your progress.
 > • Choose how much each tap adds or subtracts.
 > • Undo the last change and confirm before resetting a counter.
-> • Choose light or dark mode and optional haptic feedback.
+> • Choose light or dark mode, haptic feedback, and a soft or classic tap sound.
+> • Hear an optional chime when a counter reaches its saved goal.
 >
 > No account is needed. The app works offline, has no ads, and does not send counter values or settings to a server. Your counters and preferences stay in the app on your device.
 

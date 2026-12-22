@@ -5,6 +5,8 @@ import android.app.AlertDialog
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.media.AudioAttributes
+import android.media.SoundPool
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
@@ -31,6 +33,8 @@ class MainActivity : Activity() {
         const val COUNTERS_KEY = "saved_counters_v1"
         const val ACTIVE_COUNTER_KEY = "active_counter_v1"
         const val HAPTICS_KEY = "haptics_enabled"
+        const val SOUND_ENABLED_KEY = "sound_feedback_enabled"
+        const val SOUND_STYLE_KEY = "sound_feedback_style"
         const val STEP_KEY = "count_step"
         const val DARK_MODE_KEY = "dark_mode"
         const val MAX_COUNTERS = 20
@@ -42,6 +46,11 @@ class MainActivity : Activity() {
     private var nextCounterId = 1L
     private var activeCounterId = 0L
     private var hapticsEnabled = true
+    private var soundFeedbackEnabled = true
+    private var soundStyle = 0
+    private var soundPool: SoundPool? = null
+    private var soundIds = IntArray(0)
+    private val loadedSoundIds = mutableSetOf<Int>()
     private var darkMode = false
     private var stepSize = 1
     private var previousValue: Int? = null
@@ -56,6 +65,7 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         loadLocalSettingsAndCounters()
+        initializeSoundEffects()
         WindowCompat.setDecorFitsSystemWindows(window, false)
         applySystemBars()
         buildScreen()
@@ -66,6 +76,48 @@ class MainActivity : Activity() {
         val insetsController = WindowCompat.getInsetsController(window, window.decorView)
         insetsController.isAppearanceLightStatusBars = !darkMode
         insetsController.isAppearanceLightNavigationBars = !darkMode
+    }
+
+    private fun initializeSoundEffects() {
+        val attributes = AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
+            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+            .build()
+        soundPool = SoundPool.Builder()
+            .setMaxStreams(2)
+            .setAudioAttributes(attributes)
+            .build()
+            .also { pool ->
+                pool.setOnLoadCompleteListener { _, sampleId, status ->
+                    if (status == 0) loadedSoundIds.add(sampleId)
+                }
+            }
+        soundIds = intArrayOf(
+            soundPool!!.load(this, R.raw.counter_soft_click, 1),
+            soundPool!!.load(this, R.raw.counter_classic_click, 1),
+            soundPool!!.load(this, R.raw.counter_goal_chime, 1)
+        )
+    }
+
+    private fun playSound(style: Int, volume: Float = 0.7f) {
+        val pool = soundPool ?: return
+        val soundId = soundIds.getOrNull(style) ?: return
+        if (soundId in loadedSoundIds) pool.play(soundId, volume, volume, 1, 0, 1f)
+    }
+
+    private fun playTapSound() {
+        if (soundFeedbackEnabled) playSound(soundStyle)
+    }
+
+    private fun releaseSoundEffects() {
+        soundPool?.release()
+        soundPool = null
+        loadedSoundIds.clear()
+    }
+
+    override fun onDestroy() {
+        releaseSoundEffects()
+        super.onDestroy()
     }
 
     private fun pageColor() = if (darkMode) Color.rgb(18, 23, 35) else Color.rgb(246, 247, 251)
@@ -82,6 +134,8 @@ class MainActivity : Activity() {
     private fun loadLocalSettingsAndCounters() {
         val prefs = getPreferences(MODE_PRIVATE)
         hapticsEnabled = prefs.getBoolean(HAPTICS_KEY, true)
+        soundFeedbackEnabled = prefs.getBoolean(SOUND_ENABLED_KEY, true)
+        soundStyle = prefs.getInt(SOUND_STYLE_KEY, 0).coerceIn(0, 1)
         darkMode = prefs.getBoolean(DARK_MODE_KEY, false)
         stepSize = prefs.getInt(STEP_KEY, 1).coerceIn(1, 100)
         val saved = prefs.getString(COUNTERS_KEY, null)
@@ -381,6 +435,29 @@ class MainActivity : Activity() {
         haptics.buttonTintList = android.content.res.ColorStateList.valueOf(accentColor())
         content.addView(haptics, matchWrap())
 
+        val soundFeedback = CheckBox(this).apply {
+            text = "Sound feedback on count taps"
+            isChecked = soundFeedbackEnabled
+            setOnCheckedChangeListener { _, enabled ->
+                soundFeedbackEnabled = enabled
+                getPreferences(MODE_PRIVATE).edit().putBoolean(SOUND_ENABLED_KEY, enabled).apply()
+            }
+        }
+        soundFeedback.setTextColor(primaryTextColor())
+        soundFeedback.buttonTintList = android.content.res.ColorStateList.valueOf(accentColor())
+        content.addView(soundFeedback, matchWrap())
+
+        val soundPicker = TextView(this).apply {
+            text = "Tap sound: ${soundStyleLabel(soundStyle)}   ·   Change"
+            textSize = 15f
+            setTextColor(accentColor())
+            setPadding(0, dp(6), 0, dp(8))
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { showSoundPicker(this) }
+        }
+        content.addView(soundPicker, matchWrap())
+
         var requestedDarkMode = darkMode
         val darkTheme = CheckBox(this).apply {
             text = "Dark mode"
@@ -414,7 +491,7 @@ class MainActivity : Activity() {
         content.addView(manage, matchWrap())
 
         val about = TextView(this).apply {
-            text = "Number Counter  •  Version 1.8\nWorks offline. Counters, targets, and settings stay on this device."
+            text = "Number Counter  •  Version 1.9\nWorks offline. Counters, targets, and settings stay on this device."
             textSize = 14f
             setTextColor(secondaryTextColor())
             setPadding(0, dp(8), 0, dp(12))
@@ -448,6 +525,26 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun soundStyleLabel(style: Int) = when (style) {
+        1 -> "Classic click"
+        else -> "Soft click"
+    }
+
+    private fun showSoundPicker(soundLabelInSettings: TextView) {
+        val options = arrayOf("Soft click", "Classic click")
+        dialogBuilder()
+            .setTitle("Choose tap sound")
+            .setSingleChoiceItems(options, soundStyle) { dialog, which ->
+                soundStyle = which
+                getPreferences(MODE_PRIVATE).edit().putInt(SOUND_STYLE_KEY, which).apply()
+                soundLabelInSettings.text = "Tap sound: ${soundStyleLabel(which)}   ·   Change"
+                playSound(which)
+                dialog.dismiss()
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
     private fun showStepPicker(stepLabelInSettings: TextView) {
         val options = intArrayOf(1, 2, 5, 10, 25, 50, 100)
         val labels = options.map { it.toString() }.toTypedArray()
@@ -472,8 +569,10 @@ class MainActivity : Activity() {
         counter.value = (counter.value.toLong() + delta.toLong())
             .coerceIn(Int.MIN_VALUE.toLong(), Int.MAX_VALUE.toLong()).toInt()
         if (hapticsEnabled) window.decorView.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+        playTapSound()
         if (counter.goal != null && oldValue < counter.goal!! && counter.value >= counter.goal!!) {
             Toast.makeText(this, "${counter.name} target reached!", Toast.LENGTH_SHORT).show()
+            if (soundFeedbackEnabled) playSound(2, 0.85f)
         }
         saveCounters()
         renderCounter()
@@ -484,6 +583,7 @@ class MainActivity : Activity() {
         currentCounter().value = previous
         previousValue = null
         if (hapticsEnabled) window.decorView.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+        playTapSound()
         saveCounters()
         renderCounter()
     }
