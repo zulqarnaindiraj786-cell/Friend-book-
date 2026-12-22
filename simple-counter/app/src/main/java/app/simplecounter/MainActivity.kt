@@ -3,7 +3,9 @@ package app.simplecounter
 import android.app.AlertDialog
 import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Paint
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.media.AudioAttributes
@@ -69,6 +71,61 @@ class MainActivity : ComponentActivity() {
 
     private data class CountEntry(val delta: Long, val value: Int, val time: Long)
 
+    private inner class WeeklyActivityChart : View(this@MainActivity) {
+        private val barPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            textAlign = Paint.Align.CENTER
+            textSize = dp(10).toFloat()
+        }
+        private val linePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeWidth = dp(1).toFloat() }
+        private var totals = List(7) { 0L }
+        private var barColor = accentColor()
+        private var labelColor = secondaryTextColor()
+        private val dayLabels = Array(7) { "" }
+
+        fun setData(values: List<Long>, color: Int) {
+            totals = values.takeLast(7).let { List(7) { index -> it.getOrElse(index) { 0L } } }
+            barColor = color
+            labelColor = secondaryTextColor()
+            val calendar = Calendar.getInstance().apply {
+                set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
+                add(Calendar.DAY_OF_YEAR, -6)
+            }
+            for (index in 0 until 7) {
+                dayLabels[index] = calendar.getDisplayName(Calendar.DAY_OF_WEEK, Calendar.SHORT, Locale.getDefault()) ?: ""
+                calendar.add(Calendar.DAY_OF_YEAR, 1)
+            }
+            invalidate()
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            super.onDraw(canvas)
+            val left = dp(16).toFloat()
+            val right = width.toFloat() - dp(16).toFloat()
+            val baseline = height * 0.68f
+            val top = dp(12).toFloat()
+            val labelY = height.toFloat() - dp(6).toFloat()
+            linePaint.color = if (darkMode) Color.rgb(75, 86, 103) else Color.rgb(218, 224, 236)
+            canvas.drawLine(left, baseline, right, baseline, linePaint)
+            labelPaint.color = labelColor
+            val maxValue = (totals.maxOfOrNull { kotlin.math.abs(it) } ?: 0L).coerceAtLeast(1L).toFloat()
+            val slot = (right - left) / 7f
+            val barWidth = slot * 0.48f
+            for (index in totals.indices) {
+                val x = left + slot * (index + 0.5f)
+                val magnitude = kotlin.math.abs(totals[index]).toFloat() / maxValue
+                val barHeight = magnitude * (baseline - top)
+                barPaint.color = if (totals[index] < 0L) Color.rgb(224, 112, 119) else barColor
+                if (barHeight > 0f) {
+                    val rect = android.graphics.RectF(x - barWidth / 2f, if (totals[index] < 0L) baseline else baseline - barHeight,
+                        x + barWidth / 2f, if (totals[index] < 0L) baseline + minOf(barHeight * 0.35f, dp(12).toFloat()) else baseline)
+                    canvas.drawRoundRect(rect, dp(5).toFloat(), dp(5).toFloat(), barPaint)
+                }
+                canvas.drawText(dayLabels[index], x, labelY, labelPaint)
+            }
+        }
+    }
+
     private data class Counter(
         val id: Long,
         var name: String,
@@ -82,6 +139,7 @@ class MainActivity : ComponentActivity() {
     )
 
     private val counters = mutableListOf<Counter>()
+    private val sessionStartValues = mutableMapOf<Long, Int>()
     private var nextCounterId = 1L
     private var activeCounterId = 0L
     private var hapticsEnabled = true
@@ -110,6 +168,11 @@ class MainActivity : ComponentActivity() {
     private lateinit var goalLabel: TextView
     private lateinit var goalProgress: ProgressBar
     private lateinit var undoButton: Button
+    private lateinit var addButton: Button
+    private lateinit var activitySummary: TextView
+    private lateinit var counterListContainer: LinearLayout
+    private lateinit var weeklyChart: WeeklyActivityChart
+    private var counterSearchQuery = ""
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -241,6 +304,8 @@ class MainActivity : ComponentActivity() {
         val requestedId = prefs.getLong(ACTIVE_COUNTER_KEY, counters.first().id)
         activeCounterId = counters.firstOrNull { it.id == requestedId }?.id ?: counters.first().id
         stepSize = currentCounter().step
+        sessionStartValues.clear()
+        counters.forEach { sessionStartValues[it.id] = it.value }
         saveCounters()
     }
 
@@ -256,6 +321,10 @@ class MainActivity : ComponentActivity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
+        val brand = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
         val title = TextView(this).apply {
             text = "Number Counter"
             textSize = 20f
@@ -263,19 +332,83 @@ class MainActivity : ComponentActivity() {
             setTextColor(primaryTextColor())
             gravity = Gravity.CENTER_VERTICAL
         }
-        header.addView(title, LinearLayout.LayoutParams(0, dp(48), 1f))
-        val settings = TextView(this).apply {
-            text = "⚙"
-            textSize = 23f
+        val subtitle = TextView(this).apply {
+            text = "A simple space for every count"
+            textSize = 12f
             setTextColor(secondaryTextColor())
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        brand.addView(title)
+        brand.addView(subtitle)
+        header.addView(brand, LinearLayout.LayoutParams(0, dp(52), 1f))
+        val settings = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
-            contentDescription = "Settings"
+            background = rounded(surfaceColor(), dp(14))
+            elevation = dp(2).toFloat()
+            contentDescription = "Open app settings"
             isClickable = true
             isFocusable = true
             setOnClickListener { showSettings() }
+            addView(TextView(this@MainActivity).apply {
+                text = "⚙"
+                textSize = 19f
+                gravity = Gravity.CENTER
+                setTextColor(primaryTextColor())
+            }, LinearLayout.LayoutParams(-1, dp(27)))
+            addView(TextView(this@MainActivity).apply {
+                text = "Settings"
+                textSize = 9f
+                gravity = Gravity.CENTER
+                setTextColor(secondaryTextColor())
+            }, LinearLayout.LayoutParams(-1, dp(15)))
         }
-        header.addView(settings, LinearLayout.LayoutParams(dp(48), dp(48)))
+        header.addView(settings, LinearLayout.LayoutParams(dp(62), dp(48)))
         page.addView(header, matchWrap())
+
+        val tabBar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            setPadding(dp(4), dp(4), dp(4), dp(4))
+            background = rounded(surfaceColor(), dp(18))
+        }
+        val counterPanel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val insightsPanel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val countersPanel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val tabPanels = android.widget.FrameLayout(this)
+        tabPanels.addView(counterPanel, android.widget.FrameLayout.LayoutParams(-1, -2))
+        tabPanels.addView(insightsPanel, android.widget.FrameLayout.LayoutParams(-1, -2))
+        tabPanels.addView(countersPanel, android.widget.FrameLayout.LayoutParams(-1, -2))
+        val tabButtons = mutableListOf<TextView>()
+        var selectedTab = 0
+        fun selectTab(index: Int) {
+            selectedTab = index
+            counterPanel.visibility = if (index == 0) View.VISIBLE else View.GONE
+            insightsPanel.visibility = if (index == 1) View.VISIBLE else View.GONE
+            countersPanel.visibility = if (index == 2) View.VISIBLE else View.GONE
+            tabButtons.forEachIndexed { i, tab ->
+                val selected = i == index
+                tab.setTextColor(if (selected) Color.WHITE else secondaryTextColor())
+                tab.background = rounded(if (selected) accentColor() else Color.TRANSPARENT, dp(14))
+                tab.contentDescription = "${tab.text}${if (selected) ", selected" else ", tab"}"
+            }
+        }
+        listOf("Counter", "Insights", "Counters").forEachIndexed { index, label ->
+            val tab = TextView(this).apply {
+                text = label
+                textSize = 13f
+                typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                gravity = Gravity.CENTER
+                isClickable = true
+                isFocusable = true
+                setOnClickListener { selectTab(index) }
+            }
+            tabButtons.add(tab)
+            tabBar.addView(tab, LinearLayout.LayoutParams(0, dp(42), 1f))
+        }
+        selectTab(0)
+        page.addView(tabBar, LinearLayout.LayoutParams(-1, dp(50)).apply { topMargin = dp(12) })
+        page.addView(tabPanels, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
 
         activeCounterLabel = TextView(this).apply {
             textSize = 15f
@@ -288,20 +421,37 @@ class MainActivity : ComponentActivity() {
             contentDescription = "Choose counter"
             setOnClickListener { showCounterChooser() }
         }
-        page.addView(activeCounterLabel, LinearLayout.LayoutParams(-1, dp(44)).apply {
+        counterPanel.addView(activeCounterLabel, LinearLayout.LayoutParams(-1, dp(44)).apply {
             topMargin = dp(8)
         })
 
+        val countCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(dp(20), dp(14), dp(20), dp(18))
+            background = rounded(surfaceColor(), dp(28))
+            elevation = dp(2).toFloat()
+        }
+        val totalCaption = TextView(this).apply {
+            text = "CURRENT TOTAL"
+            textSize = 11f
+            letterSpacing = 0.12f
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            setTextColor(secondaryTextColor())
+            gravity = Gravity.CENTER
+        }
+        countCard.addView(totalCaption, LinearLayout.LayoutParams(-1, dp(24)))
         number = TextView(this).apply {
             textSize = 84f
             typeface = Typeface.create("sans-serif", Typeface.BOLD)
             setTextColor(primaryTextColor())
             gravity = Gravity.CENTER
+            includeFontPadding = false
             contentDescription = "Counter value"
         }
-        page.addView(number, LinearLayout.LayoutParams(-1, dp(156)).apply {
-            topMargin = dp(12)
-            bottomMargin = dp(8)
+        countCard.addView(number, LinearLayout.LayoutParams(-1, dp(116)).apply {
+            topMargin = dp(4)
+            bottomMargin = dp(6)
         })
 
         goalLabel = TextView(this).apply {
@@ -310,7 +460,7 @@ class MainActivity : ComponentActivity() {
             gravity = Gravity.CENTER
             visibility = View.GONE
         }
-        page.addView(goalLabel, LinearLayout.LayoutParams(-1, dp(24)).apply {
+        countCard.addView(goalLabel, LinearLayout.LayoutParams(-1, dp(24)).apply {
             topMargin = dp(2)
         })
         goalProgress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
@@ -319,20 +469,136 @@ class MainActivity : ComponentActivity() {
             progressBackgroundTintList = android.content.res.ColorStateList.valueOf(if (darkMode) Color.rgb(64, 73, 90) else Color.rgb(220, 226, 240))
             visibility = View.GONE
         }
-        page.addView(goalProgress, LinearLayout.LayoutParams(-1, dp(6)).apply {
-            bottomMargin = dp(6)
+        countCard.addView(goalProgress, LinearLayout.LayoutParams(-1, dp(6)).apply {
+            bottomMargin = dp(4)
         })
+        counterPanel.addView(countCard, LinearLayout.LayoutParams(-1, -2).apply {
+            topMargin = dp(16)
+        })
+
+        val activityCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(10), dp(16), dp(10))
+            background = rounded(surfaceColor(), dp(18))
+            isClickable = true
+            isFocusable = true
+            contentDescription = "Open activity statistics"
+            setOnClickListener { showHistoryAndStats() }
+        }
+        val activityTitle = TextView(this).apply {
+            text = "RECENT ACTIVITY  ·  TAP FOR DETAILS"
+            textSize = 10f
+            letterSpacing = 0.08f
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            setTextColor(secondaryTextColor())
+        }
+        activityCard.addView(activityTitle, LinearLayout.LayoutParams(-1, dp(20)))
+        activitySummary = TextView(this).apply {
+            textSize = 15f
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            setTextColor(primaryTextColor())
+            gravity = Gravity.CENTER_VERTICAL
+            maxLines = 2
+            ellipsize = android.text.TextUtils.TruncateAt.END
+        }
+        activityCard.addView(activitySummary, LinearLayout.LayoutParams(-1, dp(58)))
+        insightsPanel.addView(activityCard, LinearLayout.LayoutParams(-1, -2).apply {
+            topMargin = dp(8)
+        })
+        val chartCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(14), dp(12), dp(14), dp(8))
+            background = rounded(surfaceColor(), dp(18))
+        }
+        chartCard.addView(TextView(this).apply {
+            text = "7-DAY COUNT TREND"
+            textSize = 11f
+            letterSpacing = 0.08f
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            setTextColor(secondaryTextColor())
+        }, LinearLayout.LayoutParams(-1, dp(22)))
+        weeklyChart = WeeklyActivityChart()
+        chartCard.addView(weeklyChart, LinearLayout.LayoutParams(-1, dp(132)))
+        insightsPanel.addView(chartCard, LinearLayout.LayoutParams(-1, -2).apply {
+            topMargin = dp(12)
+        })
+        fun addTabAction(panel: LinearLayout, title: String, subtitle: String, action: () -> Unit) {
+            val item = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(16), dp(10), dp(16), dp(10))
+                background = rounded(surfaceColor(), dp(16))
+                isClickable = true
+                isFocusable = true
+                setOnClickListener { action() }
+            }
+            item.addView(TextView(this).apply {
+                text = title
+                textSize = 15f
+                typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                setTextColor(primaryTextColor())
+            }, LinearLayout.LayoutParams(-1, -2))
+            item.addView(TextView(this).apply {
+                text = subtitle
+                textSize = 12f
+                setTextColor(secondaryTextColor())
+            }, LinearLayout.LayoutParams(-1, -2))
+            panel.addView(item, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) })
+        }
+        addTabAction(insightsPanel, "Full history & stats", "Review changes, streaks and totals", ::showHistoryAndStats)
+        addTabAction(insightsPanel, "Export activity CSV", "Save count changes as a spreadsheet", ::exportHistoryCsv)
+        addTabAction(insightsPanel, "Share summary", "Share your counters with another app", ::shareCounterSummary)
+
+        countersPanel.addView(TextView(this).apply {
+            text = "Your counters"
+            textSize = 22f
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            setTextColor(primaryTextColor())
+            setPadding(dp(4), dp(14), dp(4), dp(4))
+        }, matchWrap())
+        countersPanel.addView(TextView(this).apply {
+            text = "Create, organize, and switch between up to $MAX_COUNTERS counters."
+            textSize = 13f
+            setTextColor(secondaryTextColor())
+        }, matchWrap())
+        val counterSearch = EditText(this).apply {
+            hint = "Search counters"
+            textSize = 15f
+            singleLine = true
+            setPadding(dp(14), 0, dp(14), 0)
+            setTextColor(primaryTextColor())
+            setHintTextColor(secondaryTextColor())
+            background = rounded(surfaceColor(), dp(16))
+            addTextChangedListener(object : android.text.TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                    counterSearchQuery = s?.toString().orEmpty()
+                    renderCounterList()
+                }
+                override fun afterTextChanged(s: android.text.Editable?) = Unit
+            })
+        }
+        countersPanel.addView(counterSearch, LinearLayout.LayoutParams(-1, dp(48)).apply {
+            topMargin = dp(14)
+        })
+        counterListContainer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+        countersPanel.addView(counterListContainer, matchWrap())
+        addTabAction(countersPanel, "Manage counters",  "Rename, pin, recolor or remove a counter", ::showManageCounters)
+        addTabAction(countersPanel, "Add a counter", "Start a separate count", ::addCounter)
+        addTabAction(countersPanel, "Browse presets", "Create a counter with a ready-made target", ::showCounterPresets)
+        addTabAction(countersPanel, "Backup & restore", "Keep a portable copy of your counter data", ::showBackupOptions)
 
         stepLabel = TextView(this).apply {
             textSize = 13f
             setTextColor(secondaryTextColor())
             gravity = Gravity.CENTER
         }
-        page.addView(stepLabel, LinearLayout.LayoutParams(-1, dp(30)))
+        counterPanel.addView(stepLabel, LinearLayout.LayoutParams(-1, dp(30)))
 
-        val plus = Button(this).apply {
-            text = "+"
-            textSize = 38f
+        addButton = Button(this).apply {
+            text = "＋  Add 1"
+            textSize = 22f
             isAllCaps = false
             setTextColor(Color.WHITE)
             contentDescription = "Increase count"
@@ -341,7 +607,7 @@ class MainActivity : ComponentActivity() {
             stateListAnimator = null
             setOnClickListener { changeCount(stepSize) }
         }
-        page.addView(plus, LinearLayout.LayoutParams(-1, dp(80)).apply {
+        counterPanel.addView(addButton, LinearLayout.LayoutParams(-1, dp(80)).apply {
             topMargin = dp(8)
         })
 
@@ -358,7 +624,23 @@ class MainActivity : ComponentActivity() {
             marginEnd = dp(6)
         })
         controls.addView(reset, LinearLayout.LayoutParams(0, dp(58), 1f).apply { marginStart = dp(6) })
-        page.addView(controls, LinearLayout.LayoutParams(-1, dp(58)).apply { topMargin = dp(14) })
+        counterPanel.addView(controls, LinearLayout.LayoutParams(-1, dp(58)).apply { topMargin = dp(14) })
+
+        val customAdjust = TextView(this).apply {
+            text = "＋  Custom adjustment"
+            textSize = 14f
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            setTextColor(accentColor())
+            gravity = Gravity.CENTER
+            background = rounded(accentSurfaceColor(), dp(16))
+            isClickable = true
+            isFocusable = true
+            contentDescription = "Add or subtract a custom amount"
+            setOnClickListener { showCustomAdjustment() }
+        }
+        counterPanel.addView(customAdjust, LinearLayout.LayoutParams(-1, dp(48)).apply {
+            topMargin = dp(10)
+        })
 
         val privacyPolicy = TextView(this).apply {
             text = "Privacy Policy"
@@ -384,7 +666,13 @@ class MainActivity : ComponentActivity() {
             )
             windowInsets
         }
-        setContentView(page)
+        val scrollContainer = android.widget.ScrollView(this).apply {
+            isFillViewport = true
+            clipToPadding = false
+            setBackgroundColor(pageColor())
+            addView(page, android.widget.ScrollView.LayoutParams(-1, -2))
+        }
+        setContentView(scrollContainer)
     }
 
     private fun makeControlButton(label: String, description: String, action: () -> Unit) =
@@ -505,6 +793,37 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun showCustomAdjustment() {
+        val input = EditText(this).apply {
+            inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_SIGNED
+            setTextColor(primaryTextColor())
+            setHintTextColor(secondaryTextColor())
+            backgroundTintList = android.content.res.ColorStateList.valueOf(accentColor())
+            hint = "For example: 25 or -10"
+        }
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(24), dp(4), dp(24), 0)
+            addView(input, matchWrap())
+        }
+        val dialog = dialogBuilder()
+            .setTitle("Custom adjustment")
+            .setMessage("Enter a positive amount to add or a negative amount to subtract. This change is saved in history and can be undone.")
+            .setView(panel)
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Apply", null)
+            .show()
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+            val amount = input.text.toString().trim().toIntOrNull()
+            if (amount == null || amount == 0) {
+                input.error = "Enter a non-zero whole number"
+            } else {
+                changeCount(amount)
+                dialog.dismiss()
+            }
+        }
+    }
+
     private fun showRenameCounter() {
         val counter = currentCounter()
         val input = EditText(this).apply {
@@ -619,6 +938,7 @@ class MainActivity : ComponentActivity() {
         }
         val id = nextCounterId++
         counters.add(Counter(id, "Counter $id", 0, step = stepSize, colorIndex = counters.size % COUNTER_COLORS.size))
+        sessionStartValues[id] = 0
         activeCounterId = id
         saveCounters()
         renderCounter()
@@ -633,6 +953,7 @@ class MainActivity : ComponentActivity() {
             .setPositiveButton("Delete") { _, _ ->
                 val deletedId = activeCounterId
                 counters.removeAll { it.id == deletedId }
+                sessionStartValues.remove(deletedId)
                 activeCounterId = counters.first().id
                 stepSize = currentCounter().step
                 saveCounters()
@@ -745,9 +1066,13 @@ class MainActivity : ComponentActivity() {
         }
         content.addView(privacy, matchWrap())
 
+        val settingsScroll = android.widget.ScrollView(this).apply {
+            isFillViewport = true
+            addView(content, android.widget.ScrollView.LayoutParams(-1, -2))
+        }
         val settingsDialog = dialogBuilder()
             .setTitle("Settings")
-            .setView(content)
+            .setView(settingsScroll)
             .setPositiveButton("Done", null)
             .setNegativeButton("Cancel", null)
             .show()
@@ -949,7 +1274,41 @@ class MainActivity : ComponentActivity() {
         activeCounterLabel.contentDescription = "${counter.name}${if (counter.pinned) ", pinned" else ""}, tap to choose a counter"
         number.text = counter.value.toString()
         number.contentDescription = "${counter.name}, count ${counter.value}"
+        androidx.core.widget.TextViewCompat.setAutoSizeTextTypeUniformWithConfiguration(
+            number, dp(40), dp(84), dp(2), android.util.TypedValue.COMPLEX_UNIT_PX
+        )
+        addButton.text = "＋  Add $stepSize"
+        addButton.contentDescription = "Increase ${counter.name} by $stepSize"
+        addButton.background = rounded(counterAccent, dp(22))
         stepLabel.text = "Each tap changes the count by $stepSize"
+        val midnight = Calendar.getInstance().apply {
+            set(Calendar.HOUR_OF_DAY, 0)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
+        val weekStart = Calendar.getInstance().apply {
+            timeInMillis = midnight
+            add(Calendar.DAY_OF_YEAR, -6)
+        }.timeInMillis
+        val todayTotal = counter.history.filter { it.time >= midnight }.sumOf { it.delta }
+        val weekTotal = counter.history.filter { it.time >= weekStart }.sumOf { it.delta }
+        val trendCalendar = Calendar.getInstance().apply {
+            timeInMillis = weekStart
+            set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
+        }
+        val dailyTrend = (0 until 7).map {
+            val dayStart = trendCalendar.timeInMillis
+            trendCalendar.add(Calendar.DAY_OF_YEAR, 1)
+            val nextDayStart = trendCalendar.timeInMillis
+            counter.history.filter { entry -> entry.time >= dayStart && entry.time < nextDayStart }.sumOf { entry -> entry.delta }
+        }
+        weeklyChart.setData(dailyTrend, counterAccent)
+        fun signed(total: Long) = if (total > 0) "+$total" else total.toString()
+        val streak = activityStreakDays(counter)
+        val sessionDelta = counter.value.toLong() - (sessionStartValues[counter.id] ?: counter.value).toLong()
+        activitySummary.text = "Today  ${signed(todayTotal)}   ·   7 days  ${signed(weekTotal)}\n🔥  $streak-day streak   ·   This session  ${signed(sessionDelta)}"
+        activitySummary.contentDescription = "Today ${signed(todayTotal)}; last seven days ${signed(weekTotal)}; $streak-day activity streak; this session ${signed(sessionDelta)}. Tap for details."
         val goal = counter.goal
         if (goal == null) {
             goalLabel.visibility = View.GONE
@@ -967,6 +1326,63 @@ class MainActivity : ComponentActivity() {
         undoButton.contentDescription = if (undoCount > 0) "Undo last change, $undoCount available" else "No count changes to undo"
         undoButton.isEnabled = undoCount > 0
         undoButton.alpha = if (undoButton.isEnabled) 1f else 0.5f
+        renderCounterList()
+    }
+
+    private fun renderCounterList() {
+        if (!::counterListContainer.isInitialized) return
+        counterListContainer.removeAllViews()
+        val query = counterSearchQuery.trim()
+        val shown = counters.sortedByDescending { it.pinned }
+            .filter { query.isEmpty() || it.name.contains(query, ignoreCase = true) }
+        if (shown.isEmpty()) {
+            counterListContainer.addView(TextView(this).apply {
+                text = if (counters.isEmpty()) "No counters yet." else "No counters match ‘$query’."
+                textSize = 14f
+                setTextColor(secondaryTextColor())
+                gravity = Gravity.CENTER
+                setPadding(0, dp(18), 0, dp(18))
+            }, matchWrap())
+            return
+        }
+        shown.forEach { item ->
+            val selected = item.id == activeCounterId
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(16), dp(4), dp(16), dp(4))
+                background = rounded(if (selected) accentSurfaceColor() else surfaceColor(), dp(16))
+                isClickable = true
+                isFocusable = true
+                contentDescription = "${item.name}, count ${item.value}${if (item.pinned) ", pinned" else ""}${if (selected) ", selected" else ""}. Tap to switch."
+                setOnClickListener {
+                    activeCounterId = item.id
+                    stepSize = item.step
+                    getPreferences(MODE_PRIVATE).edit().putInt(STEP_KEY, stepSize).apply()
+                    saveCounters()
+                    renderCounter()
+                }
+            }
+            val name = TextView(this).apply {
+                text = "${if (item.pinned) "★  " else ""}${item.name}${if (selected) "  ·  Active" else ""}"
+                textSize = 14f
+                typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                setTextColor(if (selected) accentColor() else primaryTextColor())
+                maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.END
+            }
+            row.addView(name, LinearLayout.LayoutParams(0, dp(48), 1f))
+            row.addView(TextView(this).apply {
+                text = item.value.toString()
+                textSize = 16f
+                typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                setTextColor(primaryTextColor())
+                gravity = Gravity.CENTER_VERTICAL
+            }, LinearLayout.LayoutParams(-2, dp(48)))
+            counterListContainer.addView(row, LinearLayout.LayoutParams(-1, -2).apply {
+                topMargin = dp(7)
+            })
+        }
     }
 
     private fun recordCountChange(counter: Counter, oldValue: Int, newValue: Int) {
@@ -979,6 +1395,34 @@ class MainActivity : ComponentActivity() {
         val increases = entries.filter { it.delta > 0 }.sumOf { it.delta }
         val decreases = entries.filter { it.delta < 0 }.sumOf { -it.delta }
         return "+$increases / −$decreases (${entries.size} changes)"
+    }
+
+    private fun activityStreakDays(counter: Counter): Int {
+        val activeDays = counter.history.map { entry ->
+            Calendar.getInstance().apply {
+                timeInMillis = entry.time
+                set(Calendar.HOUR_OF_DAY, 0)
+                set(Calendar.MINUTE, 0)
+                set(Calendar.SECOND, 0)
+                set(Calendar.MILLISECOND, 0)
+            }.let { it.get(Calendar.YEAR) * 1000 + it.get(Calendar.DAY_OF_YEAR) }
+        }.toSet()
+        val cursor = Calendar.getInstance().apply {
+            set(Calendar.HOUR_OF_DAY, 0)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }
+        val todayKey = cursor.get(Calendar.YEAR) * 1000 + cursor.get(Calendar.DAY_OF_YEAR)
+        if (todayKey !in activeDays) cursor.add(Calendar.DAY_OF_YEAR, -1)
+        var streak = 0
+        for (day in 0 until 100) {
+            val key = cursor.get(Calendar.YEAR) * 1000 + cursor.get(Calendar.DAY_OF_YEAR)
+            if (key !in activeDays) break
+            streak++
+            cursor.add(Calendar.DAY_OF_YEAR, -1)
+        }
+        return streak
     }
 
     private fun showHistoryAndStats() {
@@ -1002,6 +1446,8 @@ class MainActivity : ComponentActivity() {
         }.ifBlank { "No count changes recorded yet." }
         val details = "Today: ${changeSummary(today)}\n" +
             "Last 7 days: ${changeSummary(week)}\n" +
+            "Activity streak: ${activityStreakDays(counter)} consecutive days\n" +
+            "This session: ${counter.value.toLong() - (sessionStartValues[counter.id] ?: counter.value).toLong()} net change\n" +
             "Saved history: ${changeSummary(counter.history)} (up to 100 entries)\n" +
             "Current count: ${counter.value}\n" +
             "Showing the latest ${minOf(20, counter.history.size)} saved changes.\n\n$recent"
@@ -1189,6 +1635,8 @@ class MainActivity : ComponentActivity() {
                 pendingImport = null
                 counters.clear()
                 counters.addAll(selectedBackup.counters)
+                sessionStartValues.clear()
+                counters.forEach { sessionStartValues[it.id] = it.value }
                 activeCounterId = counters.firstOrNull { it.id == selectedBackup.activeCounterId }?.id ?: counters.first().id
                 stepSize = currentCounter().step
                 hapticsEnabled = selectedBackup.hapticsEnabled
