@@ -11,6 +11,9 @@ import android.os.Bundle
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
 import android.view.View
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
 import android.widget.Button
 import android.widget.CheckBox
 import android.widget.EditText
@@ -53,17 +56,16 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         loadLocalSettingsAndCounters()
+        WindowCompat.setDecorFitsSystemWindows(window, false)
         applySystemBars()
         buildScreen()
         renderCounter()
     }
 
     private fun applySystemBars() {
-        val barColor = if (darkMode) Color.rgb(18, 23, 35) else Color.rgb(246, 247, 251)
-        window.statusBarColor = barColor
-        window.navigationBarColor = barColor
-        window.decorView.systemUiVisibility = if (darkMode) 0 else
-            View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+        val insetsController = WindowCompat.getInsetsController(window, window.decorView)
+        insetsController.isAppearanceLightStatusBars = !darkMode
+        insetsController.isAppearanceLightNavigationBars = !darkMode
     }
 
     private fun pageColor() = if (darkMode) Color.rgb(18, 23, 35) else Color.rgb(246, 247, 251)
@@ -232,6 +234,18 @@ class MainActivity : Activity() {
         page.addView(privacyPolicy, LinearLayout.LayoutParams(-1, dp(40)).apply {
             topMargin = dp(8)
         })
+        ViewCompat.setOnApplyWindowInsetsListener(page) { view, windowInsets ->
+            val safeInsets = windowInsets.getInsets(
+                WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
+            )
+            view.setPadding(
+                dp(24) + safeInsets.left,
+                dp(20) + safeInsets.top,
+                dp(24) + safeInsets.right,
+                dp(16) + safeInsets.bottom
+            )
+            windowInsets
+        }
         setContentView(page)
     }
 
@@ -400,7 +414,7 @@ class MainActivity : Activity() {
         content.addView(manage, matchWrap())
 
         val about = TextView(this).apply {
-            text = "Number Counter  •  Version 1.6\nWorks offline. Counters, targets, and settings stay on this device."
+            text = "Number Counter  •  Version 1.7\nWorks offline. Counters, targets, and settings stay on this device."
             textSize = 14f
             setTextColor(secondaryTextColor())
             setPadding(0, dp(8), 0, dp(12))
