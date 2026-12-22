@@ -7,6 +7,7 @@ on:
       - arena/b52bc74d-friend-book
     paths:
       - 'simple-counter/app/build.gradle'
+      - 'simple-counter/app/proguard-rules.pro'
       - 'simple-counter/app/src/**'
       - 'simple-counter/PLAY_CONSOLE.md'
       - '.github/workflows/simple-counter-signed-release.yml'
@@ -96,6 +97,10 @@ jobs:
           ./gradlew -p simple-counter :app:assembleRelease :app:bundleRelease --no-daemon --stacktrace > "$RUNNER_TEMP/number-counter-gradle.log" 2>&1
           result=$?
           if [ "$result" -eq 0 ]; then
+            test -s simple-counter/app/build/outputs/mapping/release/mapping.txt || {
+              echo '::error title=Missing R8 mapping::Release build completed without an R8 mapping file.'
+              exit 1
+            }
             tail -30 "$RUNNER_TEMP/number-counter-gradle.log"
             exit 0
           fi
@@ -115,6 +120,7 @@ jobs:
           path: |
             simple-counter/app/build/outputs/apk/release/app-release.apk
             simple-counter/app/build/outputs/bundle/release/app-release.aab
+            simple-counter/app/build/outputs/mapping/release/mapping.txt
           if-no-files-found: error
           retention-days: 14
 
@@ -128,7 +134,8 @@ jobs:
           gh release create "$tag" \
             simple-counter/app/build/outputs/apk/release/app-release.apk \
             simple-counter/app/build/outputs/bundle/release/app-release.aab \
+            simple-counter/app/build/outputs/mapping/release/mapping.txt \
             --title "Number Counter signed build ${GITHUB_RUN_NUMBER}" \
-            --notes "Signed Number Counter APK for device installation and AAB for Play Console upload. Built from commit ${GITHUB_SHA}." \
+            --notes "Signed Number Counter APK for device installation and AAB for Play Console upload. R8 mapping.txt is also included for Play Console crash deobfuscation if requested. Built from commit ${GITHUB_SHA}." \
             --target "$GITHUB_SHA" \
             --prerelease
