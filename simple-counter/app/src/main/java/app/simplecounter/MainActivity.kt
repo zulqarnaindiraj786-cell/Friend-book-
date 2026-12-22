@@ -544,9 +544,9 @@ class MainActivity : ComponentActivity() {
             }, LinearLayout.LayoutParams(-1, -2))
             panel.addView(item, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) })
         }
-        addTabAction(insightsPanel, "Full history & stats", "Review changes, streaks and totals", ::showHistoryAndStats)
-        addTabAction(insightsPanel, "Export activity CSV", "Save count changes as a spreadsheet", ::exportHistoryCsv)
-        addTabAction(insightsPanel, "Share summary", "Share your counters with another app", ::shareCounterSummary)
+        addTabAction(insightsPanel, "Full history & stats", "Review changes, streaks and totals") { showHistoryAndStats() }
+        addTabAction(insightsPanel, "Export activity CSV", "Save count changes as a spreadsheet") { exportHistoryCsv() }
+        addTabAction(insightsPanel, "Share summary", "Share your counters with another app") { shareCounterSummary() }
 
         countersPanel.addView(TextView(this).apply {
             text = "Your counters"
@@ -584,10 +584,10 @@ class MainActivity : ComponentActivity() {
             orientation = LinearLayout.VERTICAL
         }
         countersPanel.addView(counterListContainer, matchWrap())
-        addTabAction(countersPanel, "Manage counters",  "Rename, pin, recolor or remove a counter", ::showManageCounters)
-        addTabAction(countersPanel, "Add a counter", "Start a separate count", ::addCounter)
-        addTabAction(countersPanel, "Browse presets", "Create a counter with a ready-made target", ::showCounterPresets)
-        addTabAction(countersPanel, "Backup & restore", "Keep a portable copy of your counter data", ::showBackupOptions)
+        addTabAction(countersPanel, "Manage counters", "Rename, pin, recolor or remove a counter") { showManageCounters() }
+        addTabAction(countersPanel, "Add a counter", "Start a separate count") { addCounter() }
+        addTabAction(countersPanel, "Browse presets", "Create a counter with a ready-made target") { showCounterPresets() }
+        addTabAction(countersPanel, "Backup & restore", "Keep a portable copy of your counter data") { showBackupOptions() }
 
         stepLabel = TextView(this).apply {
             textSize = 13f
