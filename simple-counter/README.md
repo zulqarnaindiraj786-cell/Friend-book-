@@ -1,6 +1,6 @@
 # Number Counter (Android / Kotlin)
 
-A simple offline counter targeting Android API 36. It includes a persistent light/dark theme setting. It supports up to 20 separately saved counters, selectable tap increments, optional per-counter targets with progress, light/dark themes, reset confirmation, and one-step undo. Counter values and preferences are kept on-device only; the app requests no Android permissions. Button taps can provide optional haptic and sound feedback (no vibration or audio permissions required). Choose a soft or classic click in Settings; reaching a saved goal plays a short chime. Sound, haptics, and theme preferences stay on-device. The app includes a link to the [Privacy Policy](https://telegra.ph/Privacy-Policy-for-Number-Counter-12-17).
+Number Counter is an offline tally tool for everyday tracking. Create up to 20 named counters, give each its own tap step (including custom values up to 1,000,000), and set optional goals with progress indicators. Rename counters, undo or confirm resets, and share a plain-text summary when you choose. Optional haptic feedback, selectable soft/classic tap sounds, and a goal-reached chime make counting more responsive. Light/dark themes and feedback preferences are saved locally. The app requests no Android permissions; your counts and settings stay on this device. See the [Privacy Policy](https://telegra.ph/Privacy-Policy-for-Number-Counter-12-17).
 
 ## Build a debug APK
 

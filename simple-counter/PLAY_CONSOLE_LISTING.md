@@ -14,9 +14,10 @@ Use this as publisher-side copy and a checklist, not as a promise of approval. T
 >
 > • Create and switch between up to 20 counters.
 > • Save each counter and its value locally on your device.
+> • Rename counters and choose a different tap step for each one, including custom values.
 > • Set an optional goal and see your progress.
-> • Choose how much each tap adds or subtracts.
 > • Undo the last change and confirm before resetting a counter.
+> • Share a plain-text summary of your counters when you choose.
 > • Choose light or dark mode, haptic feedback, and a soft or classic tap sound.
 > • Hear an optional chime when a counter reaches its saved goal.
 >

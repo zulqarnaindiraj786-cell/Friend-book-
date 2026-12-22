@@ -40,7 +40,13 @@ class MainActivity : Activity() {
         const val MAX_COUNTERS = 20
     }
 
-    private data class Counter(val id: Long, val name: String, var value: Int, var goal: Int? = null)
+    private data class Counter(
+        val id: Long,
+        var name: String,
+        var value: Int,
+        var goal: Int? = null,
+        var step: Int = 1
+    )
 
     private val counters = mutableListOf<Counter>()
     private var nextCounterId = 1L
@@ -148,7 +154,7 @@ class MainActivity : Activity() {
                     val name = item.optString("name", "").take(32)
                     val goal = item.optInt("goal", 0).takeIf { it > 0 }
                     if (id > 0 && name.isNotBlank()) {
-                        counters.add(Counter(id, name, item.optInt("value", 0), goal))
+                        counters.add(Counter(id, name, item.optInt("value", 0), goal, item.optInt("step", stepSize).coerceIn(1, 1_000_000)))
                     }
                 }
             }
@@ -157,6 +163,7 @@ class MainActivity : Activity() {
         nextCounterId = (counters.maxOfOrNull { it.id } ?: 0L) + 1L
         val requestedId = prefs.getLong(ACTIVE_COUNTER_KEY, counters.first().id)
         activeCounterId = counters.firstOrNull { it.id == requestedId }?.id ?: counters.first().id
+        stepSize = currentCounter().step
         saveCounters()
     }
 
@@ -321,6 +328,7 @@ class MainActivity : Activity() {
             .setTitle("Choose a counter")
             .setItems(labels) { _, selected ->
                 activeCounterId = counters[selected].id
+                stepSize = currentCounter().step
                 previousValue = null
                 saveCounters()
                 renderCounter()
@@ -332,7 +340,7 @@ class MainActivity : Activity() {
     }
 
     private fun showManageCounters() {
-        val actions = mutableListOf("Add another counter", "Set a target")
+        val actions = mutableListOf("Add another counter", "Rename current counter", "Set a target", "Share counter summary")
         if (currentCounter().goal != null) actions.add("Clear target")
         if (counters.size > 1) actions.add("Delete current counter")
         dialogBuilder()
@@ -340,13 +348,54 @@ class MainActivity : Activity() {
             .setItems(actions.toTypedArray()) { _, selected ->
                 when (actions[selected]) {
                     "Add another counter" -> addCounter()
+                    "Rename current counter" -> showRenameCounter()
                     "Set a target" -> showSetTarget()
+                    "Share counter summary" -> shareCounterSummary()
                     "Clear target" -> clearTarget()
                     "Delete current counter" -> confirmDeleteCounter()
                 }
             }
             .setNegativeButton("Close", null)
             .show()
+    }
+
+    private fun showRenameCounter() {
+        val counter = currentCounter()
+        val input = EditText(this).apply {
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+            setTextColor(primaryTextColor())
+            setHintTextColor(secondaryTextColor())
+            backgroundTintList = android.content.res.ColorStateList.valueOf(accentColor())
+            hint = "Counter name (up to 32 characters)"
+            setText(counter.name)
+            setSelection(text.length)
+            filters = arrayOf(android.text.InputFilter.LengthFilter(32))
+        }
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(24), dp(4), dp(24), 0)
+            addView(input, matchWrap())
+        }
+        val dialog = dialogBuilder()
+            .setTitle("Rename counter")
+            .setView(panel)
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Save", null)
+            .show()
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+            val newName = input.text.toString().trim()
+            val duplicate = counters.any { it.id != counter.id && it.name.equals(newName, ignoreCase = true) }
+            if (newName.isBlank()) {
+                input.error = "Enter a name"
+            } else if (duplicate) {
+                input.error = "A counter already uses this name"
+            } else {
+                counter.name = newName
+                saveCounters()
+                renderCounter()
+                dialog.dismiss()
+            }
+        }
     }
 
     private fun showSetTarget() {
@@ -394,7 +443,7 @@ class MainActivity : Activity() {
             return
         }
         val id = nextCounterId++
-        counters.add(Counter(id, "Counter $id", 0))
+        counters.add(Counter(id, "Counter $id", 0, step = stepSize))
         activeCounterId = id
         previousValue = null
         saveCounters()
@@ -411,6 +460,7 @@ class MainActivity : Activity() {
                 val deletedId = activeCounterId
                 counters.removeAll { it.id == deletedId }
                 activeCounterId = counters.first().id
+                stepSize = currentCounter().step
                 previousValue = null
                 saveCounters()
                 renderCounter()
@@ -491,7 +541,7 @@ class MainActivity : Activity() {
         content.addView(manage, matchWrap())
 
         val about = TextView(this).apply {
-            text = "Number Counter  •  Version 1.9\nWorks offline. Counters, targets, and settings stay on this device."
+            text = "Number Counter  •  Version 2.0\nWorks offline. Counters, targets, and settings stay on this device."
             textSize = 14f
             setTextColor(secondaryTextColor())
             setPadding(0, dp(8), 0, dp(12))
@@ -547,19 +597,60 @@ class MainActivity : Activity() {
 
     private fun showStepPicker(stepLabelInSettings: TextView) {
         val options = intArrayOf(1, 2, 5, 10, 25, 50, 100)
-        val labels = options.map { it.toString() }.toTypedArray()
-        val selected = options.indexOf(stepSize).coerceAtLeast(0)
+        val labels = options.map { it.toString() }.toMutableList().apply { add("Custom…") }.toTypedArray()
         dialogBuilder()
             .setTitle("Change by")
-            .setSingleChoiceItems(labels, selected) { dialog, which ->
-                stepSize = options[which]
-                getPreferences(MODE_PRIVATE).edit().putInt(STEP_KEY, stepSize).apply()
-                stepLabelInSettings.text = "Count step: $stepSize   ·   Change"
-                renderCounter()
+            .setSingleChoiceItems(labels, options.indexOf(stepSize)) { dialog, which ->
                 dialog.dismiss()
+                if (which == options.size) {
+                    showCustomStepPicker(stepLabelInSettings)
+                } else {
+                    updateCounterStep(options[which], stepLabelInSettings)
+                }
             }
             .setNegativeButton("Cancel", null)
             .show()
+    }
+
+    private fun showCustomStepPicker(stepLabelInSettings: TextView) {
+        val input = EditText(this).apply {
+            inputType = InputType.TYPE_CLASS_NUMBER
+            setTextColor(primaryTextColor())
+            setHintTextColor(secondaryTextColor())
+            backgroundTintList = android.content.res.ColorStateList.valueOf(accentColor())
+            hint = "Enter a step from 1 to 1,000,000"
+            setText(stepSize.toString())
+            setSelection(text.length)
+        }
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(24), dp(4), dp(24), 0)
+            addView(input, matchWrap())
+        }
+        val dialog = dialogBuilder()
+            .setTitle("Custom tap step")
+            .setView(panel)
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Save", null)
+            .show()
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+            val value = input.text.toString().trim().toIntOrNull()
+            if (value == null || value !in 1..1_000_000) {
+                input.error = "Enter a number from 1 to 1,000,000"
+            } else {
+                updateCounterStep(value, stepLabelInSettings)
+                dialog.dismiss()
+            }
+        }
+    }
+
+    private fun updateCounterStep(value: Int, stepLabelInSettings: TextView) {
+        stepSize = value
+        currentCounter().step = value
+        getPreferences(MODE_PRIVATE).edit().putInt(STEP_KEY, value).apply()
+        saveCounters()
+        stepLabelInSettings.text = "Count step: $stepSize   ·   Change"
+        renderCounter()
     }
 
     private fun changeCount(delta: Int) {
@@ -612,6 +703,7 @@ class MainActivity : Activity() {
                 put("id", counter.id)
                 put("name", counter.name)
                 put("value", counter.value)
+                put("step", counter.step)
                 counter.goal?.let { put("goal", it) }
             })
         }
@@ -642,6 +734,23 @@ class MainActivity : Activity() {
         }
         undoButton.isEnabled = previousValue != null
         undoButton.alpha = if (undoButton.isEnabled) 1f else 0.5f
+    }
+
+    private fun shareCounterSummary() {
+        val summary = buildString {
+            appendLine("Number Counter summary")
+            counters.forEach { counter ->
+                append("${counter.name}: ${counter.value}")
+                counter.goal?.let { append(" / goal $it") }
+                appendLine()
+            }
+        }.trim()
+        val shareIntent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_SUBJECT, "My counter summary")
+            putExtra(Intent.EXTRA_TEXT, summary)
+        }
+        startActivity(Intent.createChooser(shareIntent, "Share counter summary"))
     }
 
     private fun openPrivacyPolicy() {
